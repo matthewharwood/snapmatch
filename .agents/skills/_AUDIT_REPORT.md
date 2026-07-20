@@ -1,5 +1,12 @@
 # Audit Report — snapmatch skill system (Prompt 006)
 
+> Historical audit record: PASS counts and “System green” describe the Prompt 006 snapshot, not a
+> fresh audit of the expanded catalog. Its IDB-first and GitHub-Pages-only assumptions are
+> superseded. Device seed/settings state remains IDB-local; the implemented shared-state convention
+> is Firestore authority → Zod parse → IDB replica/outbox → Jotai projection (and the reverse command
+> path, with IDB commit before Jotai publication). Production domain sync remains disabled. Firebase
+> Hosting is canonical, with GitHub Pages optional.
+
 ## 1. Summary
 
 | Metric | Value |
@@ -16,32 +23,35 @@
 
 ### Issue 1 — Owner integrity violation: jotai claimed ownership of root suspense + BroadcastChannel
 - **Dimension:** 3 (Owner integrity, overlap rule)
-- **Location:** `.agents/skills/jotai/SKILL.md` lines 3, 7, 11, 17–18
+- **Location:** `<skill-root>/jotai/SKILL.md` lines 3, 7, 11, 17–18
 - **Description:** `jotai` skill body asserted ownership over the root `<Suspense>` + `use(idbHydrationPromise)` pattern, write-through with debounce, and `BroadcastChannel` re-hydration. Per matrix Section 2 ("IDB ↔ Jotai") these are owned by `idb`; jotai owns only the `atomWithIDB` factory contract.
 - **Fix applied:** Rewrote jotai's YAML description, opening paragraph, "When to invoke" entry, and "Owns" section to make clear jotai owns only the factory contract; `idb` owns the IDB primitives, root hydration promise, root Suspense pattern, debounced write-through, and BroadcastChannel.
+- **Current applicability:** This ownership correction still describes the generated IDB-local seed
+  implementation. Shared state now follows Firestore → Zod → IDB replica/outbox → Jotai; IDB remains
+  durable local state, never remote authority.
 
 ### Issue 2 — Owner integrity violation: react-19-primitives misattributed root hydration to jotai
 - **Dimension:** 3 (Owner integrity, overlap rule)
-- **Location:** `.agents/skills/react-19-primitives/SKILL.md` lines 3, 7, 14, 22–23, 27, 53, 164, 184
+- **Location:** `<skill-root>/react-19-primitives/SKILL.md` lines 3, 7, 14, 22–23, 27, 53, 164, 184
 - **Description:** Multiple references stated "jotai owns the snapmatch root-hydration usage." Per matrix this belongs to `idb`.
 - **Fix applied:** Updated YAML description, opening paragraph, "When to invoke", "Defers to" (clarified idb owns the integration; jotai consumes it), Pillar 3 rule line, the `use(promise)` pattern wiring note, the `<Suspense>` boundary note, and the anti-pattern about per-component suspense — all now point to `idb` for the snapmatch root hydration contract.
 
 ### Issue 3 — Owner integrity violation: react router skill misattributed root hydration to jotai
 - **Dimension:** 3 (Owner integrity, overlap rule)
-- **Location:** `.agents/skills/react/SKILL.md` lines 21, 40
+- **Location:** `<skill-root>/react/SKILL.md` lines 21, 40
 - **Description:** Defers-to entry for jotai claimed jotai owns the snapmatch hydration usage; routing table directed hydration-promise questions to `react-19-primitives + jotai`.
 - **Fix applied:** Rewrote the jotai bullet to clarify jotai owns only the `atomWithIDB` factory contract; added a new bullet pointing to `idb` for the root hydration contract; updated the routing table row to point at `react-19-primitives (API) + idb (snapmatch wiring)`.
 
 ### Issue 4 — Verbatim Pillar restatement in storybook-stories
-- **Dimension:** 4 (AGENTS.md piggyback)
-- **Location:** `.agents/skills/storybook-stories/SKILL.md` lines 7 and 31
-- **Description:** Both lines quoted AGENTS.md Pillar 1 verbatim — specifically the sentence "Stories are not 'just visual references' — they are the test surface" plus "Every story is exercised by a Playwright test" — exceeding the 10-word verbatim threshold.
-- **Fix applied:** Rewrote both lines to reference Pillar 1 by name and re-summarize in the skill's own words, preserving the assertion target / Playwright spec relationship without quoting the AGENTS.md sentence.
+- **Dimension:** 4 (repository agent-guide piggyback)
+- **Location:** `<skill-root>/storybook-stories/SKILL.md` lines 7 and 31
+- **Description:** Both lines quoted the repository agent guide's Pillar 1 verbatim — specifically the sentence "Stories are not 'just visual references' — they are the test surface" plus "Every story is exercised by a Playwright test" — exceeding the 10-word verbatim threshold.
+- **Fix applied:** Rewrote both lines to reference Pillar 1 by name and re-summarize in the skill's own words, preserving the assertion target / Playwright spec relationship without quoting the agent-guide sentence.
 
 ### Issue 5 — Stale lockfile syntax in bun-package-manager Owns section
 - **Dimension:** 5 (Version pin integrity)
-- **Location:** `.agents/skills/bun-package-manager/SKILL.md` line 16
-- **Description:** "Owns" section listed `lockfile (\`bun.lockb\`)` even though the skill body and AGENTS.md correctly call out `bun.lock` (text JSONC since Bun 1.2). The trigger keyword `bun.lockb` was intentionally retained as a legacy-search lookup — see Issue B decision.
+- **Location:** `<skill-root>/bun-package-manager/SKILL.md` line 16
+- **Description:** "Owns" section listed `lockfile (\`bun.lockb\`)` even though the skill body and repository agent guide correctly call out `bun.lock` (text JSONC since Bun 1.2). The trigger keyword `bun.lockb` was intentionally retained as a legacy-search lookup — see Issue B decision.
 - **Fix applied:** Updated Owns line to `lockfile (\`bun.lock\` — text JSONC since Bun 1.2)`.
 
 ### Issue 6 — Matrix totals off by one
@@ -79,7 +89,7 @@
 | 1 | Trigger-keyword collisions | PASS (0 duplicates across all 32 skills' body Triggers; YAML descriptions match) |
 | 2 | Deferral integrity | PASS (every named target is one of the 32 in-scope skills; no typos, no broken links, all backticked) |
 | 3 | Owner integrity (overlap rule) | PASS (after 3 fixes — jotai/react-19-primitives/react root-hydration ownership corrected to idb) |
-| 4 | AGENTS.md piggyback (no Pillar restatement) | PASS (after 1 fix — storybook-stories Pillar 1 verbatim removed; spot-check of 3 random skills found no further verbatims) |
+| 4 | Agent-guide piggyback (no Pillar restatement) | PASS (after 1 fix — storybook-stories Pillar 1 verbatim removed; spot-check of 3 random skills found no further verbatims) |
 | 5 | Version pin integrity | PASS (after 1 fix — bun-package-manager Owns line corrected from `bun.lockb` to `bun.lock`; all other matches were in anti-pattern sections explaining "don't use this") |
 | 6 | Section completeness | PASS (all 32 skills have the seven required headings in order; routers correctly use `## Routing` where appropriate, and `bun`'s `## Patterns` legitimately contains a routing table inside a broader patterns section) |
 | 7 | Wave coverage | PASS (17/17 techs in `potential_skills/` are reachable via at least one of the 32 skills) |
@@ -110,13 +120,20 @@
 
 - **Pillar 1 (Storybook-first)** — storybook, storybook-stories, storybook-play-functions, storybook-config, playwright-story-tests
 - **Pillar 2 (Zod-first types)** — zod, t3-env, idb, jotai, ts, tanstack-router-routing
-- **Pillar 3 (IDB-first state)** — idb (producer of the root hydration contract), jotai (consumer via `atomWithIDB`)
+- **Pillar 3 (historical IDB-first snapshot; superseded for shared state)** — idb and jotai cover
+  device-local seed state plus the implemented Firestore-authoritative, IDB-durable, Jotai-projected
+  shared-state convention. Production domain traffic is a separate disabled rollout state.
 - **Pillar 4 (CLI-gate-first, zero-warning)** — biome, stylelint, ts, bun-test, turborepo, playwright-story-tests, playwright-app-tests, playwright-pwa-offline
 
-Every Pillar has at least one enforcing skill. Every Pillar reference in a SKILL.md uses the form "Pillar N (Name)" or "Pillar N — Name" without quoting the AGENTS.md prose.
+At the time of Prompt 006, every Pillar had at least one enforcing skill. Every Pillar reference in a SKILL.md used the form "Pillar N (Name)" or "Pillar N — Name" without quoting the repository agent-guide prose.
 
 ---
 
 ## Verdict
 
-**System green.** All 32 snapmatch skills pass the 9 audit dimensions; 6 issues found and 6 issues fixed; matrix updated for the documented inconsistency between Section 1 and Section 3 (the `codec` keyword) and for the off-by-one totals; AGENTS.md untouched; no skills created or deleted; pixijs* skills untouched.
+**Historical verdict: System green.** At the Prompt 006 snapshot, all 32 snapmatch skills passed the
+9 audit dimensions; 6 issues were found and fixed; the matrix was updated for the documented
+inconsistency between Section 1 and Section 3 (the `codec` keyword) and for the off-by-one totals;
+the repository agent guide was untouched; no skills were created or deleted; pixijs* skills were
+untouched. The later remote-first expansion is implemented and documented by the focused current
+skills, `AGENTS.md`, and `STATE_ARCHITECTURE.md`; this historical report is not its test evidence.

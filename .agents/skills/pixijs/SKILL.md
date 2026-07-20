@@ -23,7 +23,12 @@ The canonical lifecycle wrapper is **`usePixiApp(canvasRef, setup, deps)`** in `
 
 - **Pillar 1 (Storybook-first)** — every Pixi-wrapping component ships with a sibling `*.stories.tsx` and a Playwright story spec.
 - **Pillar 2 (Zod-first types)** — Pixi-wrapping component props are still `z.object` schemas wrapped by `defineComponent`. Pixi-internal types (`Texture`, `Container`, etc.) are runtime-only and don't need Zod validation.
-- **Pillar 3 (IDB-first state)** — game state (progress, score, settings) stays in `atomWithIDB`. Pixi `DisplayObject`s **never** own data; they read derived values via refs the React component updates from atom subscriptions.
+- **Pillar 3 (remote-first, locally resilient state)** — Pixi `DisplayObject`s never own durable data
+  and Pixi code never calls Firestore or IDB. Generated progress/settings remain IDB-local. Shared
+  state is implemented as Firestore snapshot → Zod → IDB replica → Jotai; local commands return
+  through the durable IDB outbox and exact receipt reconciliation. Pixi receives only React-managed
+  refs derived from Jotai. Browser-session Anonymous Auth is implemented, production domain sync is
+  disabled, and App Check is not implemented.
 - **Pillar 4 (CLI-gate-first)** — Pixi component story specs run in the Playwright `storybook` project under headless Chromium. WebGL via SwiftShader is reliable; the default `preference: "webgl"` in `usePixiApp` keeps tests deterministic.
 
 Seed example: `apps/example-game/app/components/pixi-canvas-demo/` (and the same in the generator template) — a rotating square that demonstrates Ticker registration, reduced-motion short-circuit, and the canvas-ref-as-Pixi-canvas pattern.

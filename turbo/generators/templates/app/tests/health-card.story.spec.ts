@@ -14,4 +14,5 @@ const STORY_ID = "components-healthcard--default";
 test("HealthCard renders the toolchain-healthy message", async ({ page }) => {
   await page.goto(`/iframe.html?id=${STORY_ID}`);
   await expect(page.getByText(/toolchain healthy/i)).toBeVisible();
+  await expect(page.getByText(/firestore check disabled in component preview/i)).toBeVisible();
 });

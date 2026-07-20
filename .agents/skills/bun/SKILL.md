@@ -22,7 +22,10 @@ Entry point that routes Bun questions to the right sub-skill (runtime, test runn
 
 ## Snapmatch stack rules
 - Pillar 4 (CLI-gate-first) means: every script in `package.json` is invoked as `bun run <name>` and must be reachable through Turbo — no direct `npx`/`pnpm`/`npm` invocations slip in.
-- Pillar 3 (IDB-first state) is unaffected at the Bun layer (state lives in the browser), but Bun is what runs the migration unit tests in `bun test`.
+- Pillar 3 is unaffected at the Bun layer: generated progress/settings remain local IDB state, while
+  implemented shared state is Firestore-authoritative with an IDB replica/outbox and a Jotai
+  projection. Bun runs the pure migration, command, reconciliation, Rules, and emulator suites; the
+  production domain-sync flag remains off independently of that implemented boundary.
 - The `packageManager` pin is load-bearing: a contributor on a different Bun version will get reproducible installs only if this field is honored by `corepack`/CI.
 
 ## Patterns

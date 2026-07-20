@@ -12,25 +12,38 @@
     "packages/*"
   ],
   "scripts": {
-    "check": "bash scripts/check-lockfile.sh && bash scripts/check-template.sh && biome ci && stylelint --allow-empty-input --max-warnings 0 \"**/*.css\" && turbo run typecheck check:sonar test:unit build && bun scripts/run-app-task.ts test:e2e && npx -y react-doctor@latest . --scope changed --base main && RUST_LOG=error npx -y fallow@latest dead-code --fail-on-issues",
-    "check:fast": "bash scripts/check-lockfile.sh && bash scripts/check-template.sh && biome ci && stylelint --allow-empty-input --max-warnings 0 \"**/*.css\" && turbo run typecheck check:sonar test:unit && bun scripts/run-app-task.ts test:e2e:fast && npx -y react-doctor@latest . --scope changed --base main && RUST_LOG=error npx -y fallow@latest dead-code --fail-on-issues",
+    "check": "bash scripts/check-lockfile.sh && bash scripts/check-ignore-policy.sh && bash scripts/check-remote-state-boundary.sh && bash scripts/check-template.sh && biome ci && stylelint --allow-empty-input --max-warnings 0 \"**/*.css\" && turbo run typecheck check:sonar test:unit build && bun run typecheck:rules && bun run test:emulators && bun scripts/run-app-task.ts test:e2e && npx -y react-doctor@latest . --scope changed --base main && RUST_LOG=error npx -y fallow@latest dead-code --fail-on-issues",
+    "check:fast": "bash scripts/check-lockfile.sh && bash scripts/check-ignore-policy.sh && bash scripts/check-remote-state-boundary.sh && bash scripts/check-template.sh && biome ci && stylelint --allow-empty-input --max-warnings 0 \"**/*.css\" && turbo run typecheck check:sonar test:unit && bun scripts/run-app-task.ts test:e2e:fast && npx -y react-doctor@latest . --scope changed --base main && RUST_LOG=error npx -y fallow@latest dead-code --fail-on-issues",
     "build": "bun scripts/run-app-task.ts build",
     "dev": "turbo run dev --filter=$(bun scripts/resolve-app-filter.ts)",
     "biome:watch": "biome check --write --watch .",
+    "firebase:emulators": "firebase emulators:start --only auth,firestore,hosting --project demo-snapmatch",
+    "firebase:emulators:rules": "firebase emulators:start --only auth,firestore --project demo-snapmatch",
+    "firebase:deploy": "firebase deploy --only hosting --project snapmatch-b9c4d",
+    "firebase:deploy:firestore": "firebase deploy --only firestore --project snapmatch-b9c4d",
+    "firebase:deploy:hosting": "firebase deploy --only hosting --project snapmatch-b9c4d",
     "gen:app": "turbo gen app",
+    "test:emulators": "FIREBASE_SKIP_UPDATE_CHECK=true firebase emulators:exec --only auth,firestore --project demo-snapmatch 'bun test tests/firestore.rules.test.ts && bun test tests/firestore.runtime-emulator.test.ts'",
+    "test:rules": "FIREBASE_SKIP_UPDATE_CHECK=true firebase emulators:exec --only auth,firestore --project demo-snapmatch 'bun test tests/firestore.rules.test.ts'",
+    "test:runtime-emulator": "FIREBASE_SKIP_UPDATE_CHECK=true firebase emulators:exec --only auth,firestore --project demo-snapmatch 'bun test tests/firestore.runtime-emulator.test.ts'",
+    "typecheck:rules": "tsgo --noEmit -p tests/tsconfig.json",
     "prepare": "bash scripts/install-hooks.sh"
   },
   "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.1",
+    "@types/bun": "^1.3.0",
     "@biomejs/biome": "^2.4.0",
+    "@dreamsicle.io/stylelint-config-tailwindcss": "^1.0.0",
     "@snapmatch/biome-config": "workspace:*",
     "@snapmatch/stylelint-config": "workspace:*",
     "@snapmatch/tsconfig": "workspace:*",
-    "@dreamsicle.io/stylelint-config-tailwindcss": "^1.0.0",
     "@turbo/gen": "^2.9.0",
+    "@typescript/native-preview": "^7.0.0-dev.20260426.1",
     "chokidar-cli": "^3.0.0",
+    "firebase": "^12.16.0",
+    "firebase-tools": "^15.24.0",
     "stylelint": "^16.0.0",
     "stylelint-config-standard": "^36.0.0",
-    "turbo": "^2.5.0",
-    "@typescript/native-preview": "^7.0.0-dev.20260426.1"
+    "turbo": "^2.5.0"
   }
 }

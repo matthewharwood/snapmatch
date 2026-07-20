@@ -1,7 +1,13 @@
 import * as z from "zod";
 
-// Shared schemas remain game-agnostic. Add domain schemas as Snapmatch's
-// mechanics become concrete, and keep defaults beside fully defaultable shapes.
+export * from "./catalog";
+export * from "./domain";
+export * from "./primitives";
+export * from "./protocol";
+export * from "./reducer";
+
+// Snapmatch's shared boundary schemas live in focused modules above. Keep
+// device-only defaults beside the fully defaultable local shapes below.
 export const SettingsSchema = z.object({
   id: z.literal("settings").default("settings"),
   theme: z.enum(["light", "dark", "system"]).default("system"),

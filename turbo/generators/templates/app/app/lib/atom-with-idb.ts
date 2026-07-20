@@ -8,7 +8,9 @@ type StoreWriter<V> = (value: V) => void;
 
 const UNINIT: unique symbol = Symbol("atomWithIDB.uninit");
 
-// Pillar 3 — IDB is the source of truth; this atom is its in-memory cache.
+// Current local-only seed state: IDB is durable and this atom is its in-memory
+// cache. Future Firestore-owned state uses the revision-aware replica/outbox
+// path before Jotai reconciliation; this direct helper is not that sync layer.
 // Reads are lazy: the first get pulls from the synchronously-cached snapshot
 // (populated when `idbHydrationPromise` resolves at the root <Suspense>).
 // Writes parse via the Zod schema (Pillar 2) and trigger debounced write-through

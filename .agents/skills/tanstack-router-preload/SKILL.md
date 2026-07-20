@@ -1,32 +1,32 @@
 ---
 name: tanstack-router-preload
-description: "TanStack Router's `defaultPreload: \"intent\"` policy for snapmatch — modulepreload of route JS chunks plus loader execution on `touchstart`/hover, additive to (and distinct from) the Workbox SW precache. Triggers on: defaultPreload, modulepreload, intent preload, viewport preload, link preload, tanstack router preload, route preload."
+description: "TanStack Router's `defaultPreload: \"intent\"` policy for snapmatch — modulepreload of route JS chunks plus loader execution on `touchstart`/hover, independent from the future Workbox SW plan. Triggers on: defaultPreload, modulepreload, intent preload, viewport preload, link preload, tanstack router preload, route preload."
 license: MIT
 ---
 
-Sub-skill of `tanstack`. Owns the project's preload policy: `defaultPreload: "intent"` is set in `getRouter()`, every `<Link>` in `apps/example-game/app/` warms its target on hover or `touchstart`, and the Workbox SW precache from `tanstack-router-pwa-deep-links` is a separate (additive) layer. Preloading is the SPA-runtime optimization that complements the SSG build output.
+Sub-skill of `tanstack`. Owns the project's preload policy: `defaultPreload: "intent"` is set in `getRouter()` and every `<Link>` in `apps/example-game/app/` warms its target on hover or `touchstart`. The repository currently emits no service worker, so preload stands alone; a future Workbox precache would be a separate additive layer. Preloading is the SPA-runtime optimization that complements the SSG build output.
 
 ## When to invoke
 - Editing `defaultPreload` in `apps/example-game/app/router.tsx` or the matching `turbo/generators/templates/app/app/router.tsx`.
 - Authoring or reviewing a `<Link preload="intent" | "viewport" | "render" | false>` per-link override.
-- Diagnosing a slow first-click navigation when the SW is already installed (the route loader, not the chunk fetch, is usually the lag).
+- Diagnosing a slow first-click navigation (the route loader, not the chunk fetch, is usually the lag; the current app has no service worker).
 - Deciding whether to bump `defaultPreloadStaleTime` (default: don't).
 - Anyone proposing `quicklink`, `react-quicklink`, or a `<link rel=prefetch>` polyfill — the answer lives here.
 
 ## Owns
-The project-wide `defaultPreload` value, the per-`<Link>` override pattern, the iPad/`touchstart` rationale for `intent` over `viewport`, and the relationship to the Workbox SW precache (additive, different layer).
+The project-wide `defaultPreload` value, the per-`<Link>` override pattern, the iPad/`touchstart` rationale for `intent` over `viewport`, and the boundary between shipped preload behavior and a future additive Workbox layer.
 
 ## Defers to
 - `tanstack` (parent) — version pin and dispatch.
 - `tanstack-router-routing` — for the `<Link>` API itself; the `preload` prop *value* is owned here, but the `<Link>` surface (typed `to`, `params`, `search`, `Register` declaration) lives there.
-- `tanstack-router-pwa-deep-links` — for the SW precache that complements preload (preload warms the next route in the current session; SW precache hands the same chunk back offline / on repeat visits).
+- `tanstack-router-pwa-deep-links` — for the explicitly future, currently unshipped SW contract.
 - `tanstack-start-spa-prerender` — for *what* the SSG output looks like (prerendered shell + per-route chunks). This skill consumes that output's chunk graph.
 - `playwright-conventions` — for the load-bearing **ASK-FIRST** rule before any preload-behavior verification test.
 
 ## Snapmatch stack rules
-- **SSG describes the build; SPA describes the runtime.** Snapmatch stack ships static HTML/JS/CSS to GH Pages (SSG), but every navigation is client-side via TanStack Router (SPA). `defaultPreload` operates at the SPA-runtime layer: it preloads the **route's code-split JS chunk** via `<link rel=modulepreload>` and runs the route's **loader** early. It does **not** prefetch HTML — there is no per-route HTML to prefetch beyond the prerendered shell.
-- **Belt + suspenders with the Workbox SW precache.** The SW (see `tanstack-router-pwa-deep-links`) precaches every JS/CSS bundle on first visit. Preload warms the next chunk *during* a session before precache completes, runs route loaders ahead of the click event, and on some browsers bypasses the SW fetch handler (direct from disk cache → memory). The two layers serve different cases — keep both.
-- **`quicklink` was considered and rejected.** `quicklink` (and the abandoned `react-quicklink` wrapper) prefetches `<link rel=prefetch>` for visible link `href`s — the **HTML** at the URL. In an SPA-runtime app, every URL resolves to the same prerendered shell, which is already in the SW precache; the prefetch is redundant. The right primitive is `modulepreload` of the route chunk + loader execution on intent — exactly what `defaultPreload: "intent"` does. Do not reintroduce `quicklink`.
+- **SSG describes the build; SPA describes the runtime.** Snapmatch ships static HTML/JS/CSS to Firebase Hosting (SSG), but every navigation is client-side via TanStack Router (SPA). `defaultPreload` operates at the SPA-runtime layer: it preloads the **route's code-split JS chunk** via `<link rel=modulepreload>` and runs the route's **loader** early. It does **not** prefetch HTML — there is no per-route HTML to prefetch beyond the prerendered shell.
+- **No shipped Workbox layer yet.** The current build emits no service worker. If the separately gated PWA work lands, its precache will complement rather than replace route preload; do not document that future layer as current behavior.
+- **`quicklink` was considered and rejected.** `quicklink` (and the abandoned `react-quicklink` wrapper) prefetches `<link rel=prefetch>` for visible link `href`s — the **HTML** at the URL. In this SPA runtime, Firebase Hosting already routes URLs to the same shell; HTML prefetch is redundant even without a service worker. The right primitive is `modulepreload` of the route chunk + loader execution on intent — exactly what `defaultPreload: "intent"` does. Do not reintroduce `quicklink`.
 - **iPad reason for `intent` over `viewport`.** `intent` fires on `touchstart` (iOS) and `mouseenter` (desktop) — only the link the user is about to tap, ~100ms before the click. `viewport` fires when the link enters the viewport; on a 12.9" iPad, that can mean a dozen visible links per scroll, warming chunks the user will never tap and wasting battery and bandwidth. `intent` is the project default; promote a link to `viewport` only when a hero/primary action genuinely warrants it.
 - **Pillar 4 (CLI-gate-first):** `defaultPreload`'s value is typed by TanStack Router as `'intent' | 'viewport' | 'render' | false`. A typo fails `tsgo --noEmit` for free. Same applies to per-`<Link>` `preload` props.
 

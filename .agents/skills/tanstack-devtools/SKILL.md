@@ -33,7 +33,7 @@ The dev-only mount of `<TanStackDevtools>` in `apps/example-game/app/lib/root-sh
   Vite's static-replacement of `import.meta.env.DEV` lets dead-code elimination drop the entire `lazy()` branch (and its dynamic imports) from the production bundle. The env flag prevents default dev-load freezes from source-link instrumentation. Verify with `grep -r '@tanstack/react-devtools' apps/example-game/dist/client/assets/` — must return zero hits.
 - **`@tanstack/devtools-vite` is a Vite plugin, not a runtime, and it is opt-in.** It belongs in `vite.config.ts` behind the same `VITE_ENABLE_TANSTACK_DEVTOOLS === "true"` guard. The plugin annotates DOM nodes with source metadata and starts source-linking machinery during `vite dev`; do not enable it by default.
 - **Devtool components are NOT snapmatch components and do NOT need a Storybook story (Pillar 1 exemption).** They're third-party panels; the "no component without a story" rule applies to components authored under `apps/<name>/app/components/`, not to dev-time host panels mounted at the root.
-- **Devtools introduce zero app-level state (Pillar 3).** Their internal panel-state (open/closed, active tab) lives in the devtool's own scope; never persist any of it through `atomWithIDB`.
+- **Devtools introduce zero app-level state (Pillar 3).** Their internal panel-state (open/closed, active tab) is ephemeral and stays in the devtool's own scope; never route it through Firestore, the application-owned IDB replica/outbox, or Jotai.
 - **Pillar 4 (CLI-gate-first):** all three packages are `devDependencies`, never `dependencies`. The gate enforces this by ensuring the production bundle stays free of devtool symbols.
 - **`VITE_ENABLE_TANSTACK_DEVTOOLS=true bun run dev` is when devtools live.** Plain `bun run dev` keeps devtools off. `bun run preview` (which Playwright app tests usually drive) runs the production build, so devtools are absent there. That's correct — app tests assert app behavior, not devtool UI.
 - **The headliner is browser→source linking.** `@tanstack/devtools-vite`'s `devtools()` plugin is the reason this skill exists: clicking a rendered element in the running browser opens the source file at the exact line in your editor. That's the iPad-LAN debug payoff.
@@ -116,7 +116,9 @@ plugins={[
 ]}
 ```
 
-Not relevant for snapmatch today (no Query — no server, IDB-first).
+Not relevant for Snapmatch: Firebase Hosting is static and has no application server. The browser
+sync host already follows Firestore → IDB replica/outbox → Jotai and owns its listeners/retries;
+static hosting or remote state is not a reason to add TanStack Query.
 
 ### Verifying zero production residue
 

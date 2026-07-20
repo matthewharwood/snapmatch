@@ -5,14 +5,14 @@ description: Add and operate LiteRT.js 2.5 browser-local inference in snapmatch.
 
 # LiteRT.js
 
-Use `@litertjs/core` for bounded, on-device inference that preserves the repository's static GitHub Pages architecture. Keep Wasm as the compatibility baseline and treat hardware acceleration as an optional optimization.
+Use `@litertjs/core` for bounded, on-device inference that preserves the repository's static Firebase Hosting architecture. Keep Wasm as the compatibility baseline and treat hardware acceleration as an optional optimization.
 
 ## Project contract
 
 - Keep `@litertjs/core` in the app's production dependencies. Do not add TensorFlow.js or `@litertjs/tfjs-interop` unless the feature already needs a TFJS preprocessing pipeline.
 - Run `bun run sync:litert` after install changes. The app's dev, build, and Storybook commands already run it; it copies the package's Wasm directory into ignored `public/litert/wasm/`.
 - Self-host Wasm and `.tflite` files. Never use the LiteRT CDN in app code: it breaks the offline/privacy contract and makes runtime behavior depend on a third party.
-- Build every public URL from `import.meta.env.BASE_URL`. Root-relative `/litert/...` paths break GitHub project Pages.
+- Build every public URL from `import.meta.env.BASE_URL`. Firebase Hosting uses `/`, while the optional GitHub Pages mirror may inject a repository base path.
 - Load through `app/lib/litert-runtime.ts`. It dynamically imports the package, validates runtime options in dev, loads the base-path-safe Wasm directory, and reuses LiteRT's app-session singleton.
 - Start LiteRT from an effect, event handler, or lazy async feature boundary. Never initialize Wasm, compile a model, or run inference during React render or TanStack prerender.
 - Keep model/tensor/GPU objects out of React state, Jotai, and IDB. Persist only durable domain outcomes through `atomWithIDB`.
@@ -70,7 +70,7 @@ Use `@litertjs/core` for bounded, on-device inference that preserves the reposit
 | `webgpu` | Opt-in after `isWebGPUSupported()` and real-device profiling | Operator coverage varies; keep a full Wasm fallback |
 | `webnn` | Experiments where a dedicated NPU path is explicitly requested | Experimental browser flags/JSPI; never make product behavior depend on it |
 
-Call `loadLiteRtRuntime({ jspi: true })` only after verifying JSPI support and only when WebNN or mixed WebGPU/Wasm execution requires it. Do not combine `jspi` and `threads`. Do not enable `threads` on GitHub Pages: the threaded Wasm build requires cross-origin isolation headers Pages cannot supply.
+Call `loadLiteRtRuntime({ jspi: true })` only after verifying JSPI support and only when WebNN or mixed WebGPU/Wasm execution requires it. Do not combine `jspi` and `threads`. Enable `threads` only after the deployed host is configured and verified with the required cross-origin isolation headers; the optional GitHub Pages mirror cannot supply them.
 
 ## Resource ownership
 

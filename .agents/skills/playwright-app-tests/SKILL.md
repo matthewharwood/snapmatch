@@ -27,12 +27,18 @@ Playwright end-to-end tests pointed at the built/preview app: route workflows, I
 
 ## Snapmatch stack rules
 - **ASK FIRST before writing or modifying any Playwright test.** Pillar 4 manifestation; canonical detail in `playwright-conventions`. Surface the structural choices (which route, what to assert, IDB seed, network state, reduced-motion) and wait for the user's answer.
-- Pillar 3 (IDB-first state) means: app tests verify the iPad-over-LAN scenario — interact, reload, the route resolves from IDB, progress survives. Lose this and the player loses progress on a hot reload.
+- Pillar 3 is implemented in application code and the Auth/Firestore Emulator suites: Firestore
+  snapshot → Zod parse → revision-aware IDB commit → Jotai, plus durable command → IDB outbox →
+  Firestore → exact receipt reconciliation. Existing app Playwright coverage still proves only the
+  generated progress/settings seed against real IDB. Browser convergence, the v3-to-v4 compound-key
+  upgrade, the v4-to-v5 retirement-intent upgrade/reload barrier, offline recovery, and multi-tab
+  identity scenarios remain owner-approved future coverage; do not infer them from Bun or Emulator
+  tests.
 - Pillar 4 (CLI-gate-first) means: a failing app test fails `bun run check`. App-level tests are **CI-only** — the pre-push hook runs `bun run check:fast` which restricts Playwright to `--project=storybook` (`vite preview` against `dist/` would re-validate yesterday's bytes locally; not meaningful). Never `test.skip` to make CI green; fix the workflow or the wiring.
 - Web-first assertions only — `await expect(locator).toBe…()`. No point-in-time queries inside `expect()`.
 - Reduced motion is forced on at the project level (see `playwright-conventions`); animations don't add flake.
 - IDB is **never** mocked. Use real browser IndexedDB; seed via `page.addInitScript`; read via `page.evaluate`.
-- App tests run against `bun run preview` (the static prerender artifact GH Pages serves), not `bun run dev`, in CI. Inner-loop debugging may use dev.
+- App tests run against `bun run preview` (the same `dist/client` static artifact Firebase Hosting serves), not `bun run dev`, in CI. Inner-loop debugging may use dev; GitHub Pages is an optional secondary static target.
 
 ## Patterns
 
@@ -66,7 +72,7 @@ export default defineConfig({
   ],
 });
 ```
-App tests run against `bun run preview` (the static prerender output served locally). For development inner-loop feedback, point `webServer.command` at `bun run dev` instead — but CI should use `preview` so the test exercises the same artifact GitHub Pages serves.
+App tests run against `bun run preview` (the static prerender output served locally). For development inner-loop feedback, point `webServer.command` at `bun run dev` instead — but CI should use `preview` so the test exercises the same artifact Firebase Hosting serves.
 
 ### Minimal route-workflow test
 ```ts
@@ -88,7 +94,7 @@ test("a player can complete sample level 1 and progress is saved", async ({ page
   await expect(page.getByText(/level 1.*completed/i)).toBeVisible();
 });
 ```
-The reload-and-verify-progress is the iPad-over-LAN smoke per AGENTS.md Pillar 3 (IDB-first state) — losing progress on a hot reload is the primary failure mode this skill exists to catch.
+This reload-and-verify check covers the generated app's current IDB-local progress seed. It remains valuable after remote state lands, but it does not by itself prove Firestore authority, outbox delivery, or reconciliation.
 
 ### Asserting on real IDB content
 ```ts
@@ -181,7 +187,13 @@ test("interaction during slow network still saves to IDB", async ({ page, contex
   await expect(page.getByText(/saved/i)).toBeVisible();
 });
 ```
-For full offline scenarios (SW + deep-link resolution), see `playwright-pwa-offline`.
+For the intentionally deferred offline scenarios (SW + deep-link resolution), see `playwright-pwa-offline`; do not unskip them before the build actually emits a Workbox service worker.
+
+Remote-first browser coverage must exercise Firestore Rules and multi-client convergence through the
+Emulator Suite rather than mocking the SDK. The non-browser emulator baseline is currently 33 of 33
+Rules cases plus one live Web SDK test with 278 assertions. Keep any production smoke bounded to the
+immutable connectivity sentinel until domain rollout is approved; the sentinel is not domain-state
+synchronization.
 
 ### Run the workflow
 ```bash
@@ -197,7 +209,7 @@ bun run test:e2e -- --project=app sample-level         # filename filter
 - **Don't insert `page.waitForTimeout(...)`** — fix the locator/assertion. Web-first assertions retry; fixed sleeps mask real flake.
 - **Don't write an app-level test for behavior that's already covered by a story-level test** — story-level is faster and more focused. Reach for app-level when the workflow spans multiple components or routes.
 - **Don't assert with point-in-time queries inside `expect()`** — `expect(await locator.isVisible()).toBe(true)` doesn't retry. Use `await expect(locator).toBeVisible()`.
-- **Don't run app tests against `bun run dev` in CI** — use `bun run preview` so the artifact under test is the same one GitHub Pages serves. Dev-mode HMR can mask production bugs.
+- **Don't run app tests against `bun run dev` in CI** — use `bun run preview` so the artifact under test is the same one Firebase Hosting serves. Dev-mode HMR can mask production bugs.
 - **Don't hand-write IDB seed shapes** — derive seed objects from the same Zod schemas the app uses (see `idb` and `zod`). Hand-written seeds drift from the schema.
 
 ## Triggers on

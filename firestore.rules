@@ -1,0 +1,2669 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Snapmatch's browser coordinator is intentionally non-adversarial for the
+    // MVP. These Rules bind anonymous Auth principals, constrain exact record
+    // shapes, enforce immutable command/receipt identities, lock rosters, and
+    // reject stale phase/window/revision writes. They cannot prove honest media
+    // behavior, fair catalog selection, an honest browser clock, or that a
+    // coordinator aggregated every document in an arbitrary votes collection.
+    // Competitive integrity requires a future trusted reducer/scheduler.
+
+    function hasExactFields(data, fields) {
+      return data is map
+        && data.keys().hasAll(fields)
+        && data.keys().hasOnly(fields);
+    }
+
+    function isAnonymousAuth() {
+      return request.auth != null
+        && request.auth.uid is string
+        && request.auth.token.firebase.sign_in_provider == 'anonymous';
+    }
+
+    function isUuid(value) {
+      return value is string
+        && value.matches('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$');
+    }
+
+    function isContentHash(value) {
+      return value is string && value.matches('^[a-f0-9]{64}$');
+    }
+
+    function isDisplayName(value) {
+      // Zod owns NFC/grapheme/control-character validation. Rules retain a
+      // bounded, non-empty UTF-8 envelope at the authorization boundary.
+      return value is string && value.size() >= 2 && value.size() <= 96;
+    }
+
+    function isNearRequestTime(value) {
+      // A browser cannot atomically combine serverTimestamp() with an exact
+      // computed end timestamp. Accept a bounded coordinator-proposed start,
+      // biased toward network delay and permitting only two seconds of future
+      // skew, then require the exact fixed duration independently.
+      return value is timestamp
+        && value >= request.time - duration.value(10, 's')
+        && value <= request.time + duration.value(2, 's');
+    }
+
+    function hasExactPurgeDelay(expiresAt, purgeAt) {
+      return expiresAt is timestamp
+        && purgeAt is timestamp
+        && purgeAt == expiresAt + duration.value(3600, 's');
+    }
+
+    function binding(worldId, playerSessionId) {
+      return get(
+        /databases/$(database)/documents/worlds/$(worldId)/sessionBindings/$(playerSessionId)
+      ).data;
+    }
+
+    function bindingAfter(worldId, playerSessionId) {
+      return getAfter(
+        /databases/$(database)/documents/worlds/$(worldId)/sessionBindings/$(playerSessionId)
+      ).data;
+    }
+
+    function player(worldId, playerSessionId) {
+      return get(
+        /databases/$(database)/documents/worlds/$(worldId)/players/$(playerSessionId)
+      ).data;
+    }
+
+    function playerAfter(worldId, playerSessionId) {
+      return getAfter(
+        /databases/$(database)/documents/worlds/$(worldId)/players/$(playerSessionId)
+      ).data;
+    }
+
+    function game(worldId, gameId) {
+      return get(
+        /databases/$(database)/documents/worlds/$(worldId)/games/$(gameId)
+      ).data;
+    }
+
+    function gameAfter(worldId, gameId) {
+      return getAfter(
+        /databases/$(database)/documents/worlds/$(worldId)/games/$(gameId)
+      ).data;
+    }
+
+    function participant(worldId, gameId, playerSessionId) {
+      return get(
+        /databases/$(database)/documents/worlds/$(worldId)/games/$(gameId)/participants/$(playerSessionId)
+      ).data;
+    }
+
+    function participantAfter(worldId, gameId, playerSessionId) {
+      return getAfter(
+        /databases/$(database)/documents/worlds/$(worldId)/games/$(gameId)/participants/$(playerSessionId)
+      ).data;
+    }
+
+    function gameCommand(worldId, gameId, commandId) {
+      return get(
+        /databases/$(database)/documents/worlds/$(worldId)/games/$(gameId)/commands/$(commandId)
+      ).data;
+    }
+
+    function gameCommandAfter(worldId, gameId, commandId) {
+      return getAfter(
+        /databases/$(database)/documents/worlds/$(worldId)/games/$(gameId)/commands/$(commandId)
+      ).data;
+    }
+
+    function sessionCommand(worldId, playerSessionId, commandId) {
+      return get(
+        /databases/$(database)/documents/worlds/$(worldId)/sessionBindings/$(playerSessionId)/commands/$(commandId)
+      ).data;
+    }
+
+    function sessionCommandAfter(worldId, playerSessionId, commandId) {
+      return getAfter(
+        /databases/$(database)/documents/worlds/$(worldId)/sessionBindings/$(playerSessionId)/commands/$(commandId)
+      ).data;
+    }
+
+    function voteAfter(worldId, gameId, playerSessionId) {
+      return getAfter(
+        /databases/$(database)/documents/worlds/$(worldId)/games/$(gameId)/votes/$(playerSessionId)
+      ).data;
+    }
+
+    function isWorldOpen(worldId) {
+      let value = get(
+        /databases/$(database)/documents/worlds/$(worldId)
+      ).data;
+      return worldId == 'main'
+        && value.id == worldId
+        && value.schemaVersion == 1
+        && value.status == 'open';
+    }
+
+    function ownsSession(worldId, playerSessionId) {
+      let value = binding(worldId, playerSessionId);
+      return isAnonymousAuth()
+        && value.authUid == request.auth.uid
+        && value.playerSessionId == playerSessionId
+        && value.expiresAt is timestamp
+        && value.expiresAt > request.time;
+    }
+
+    function ownsSessionAfter(worldId, playerSessionId) {
+      let value = bindingAfter(worldId, playerSessionId);
+      return isAnonymousAuth()
+        && value.authUid == request.auth.uid
+        && value.playerSessionId == playerSessionId
+        && value.expiresAt is timestamp
+        && value.expiresAt > request.time;
+    }
+
+    function isActivePlayerData(value) {
+      return value is map
+        && (value.state == 'lobby'
+          || value.state == 'joining'
+          || value.state == 'game'
+          || value.state == 'returning')
+        && value.expiresAt == null
+        && value.purgeAt == null
+        && value.leaseExpiresAt is timestamp
+        && value.leaseExpiresAt > request.time;
+    }
+
+    function isBoundActivePlayer(worldId, playerSessionId) {
+      return ownsSession(worldId, playerSessionId)
+        && isActivePlayerData(player(worldId, playerSessionId));
+    }
+
+    function isActiveGameData(value) {
+      return value is map
+        && value.endedAt == null
+        && value.returnToLobbyAt == null
+        && value.expiresAt == null
+        && value.purgeAt == null
+        && value.endReason == null;
+    }
+
+    function isCoordinator(worldId, value) {
+      return isActiveGameData(value)
+        && value.coordinatorSessionId is string
+        && isBoundActivePlayer(worldId, value.coordinatorSessionId);
+    }
+
+    function isActiveParticipant(worldId, gameId, playerSessionId) {
+      let value = participant(worldId, gameId, playerSessionId);
+      return isBoundActivePlayer(worldId, playerSessionId)
+        && value.playerSessionId == playerSessionId
+        && value.expiresAt == null
+        && value.purgeAt == null;
+    }
+
+    function validBindingCreate(worldId, playerSessionId) {
+      let data = request.resource.data;
+      return isWorldOpen(worldId)
+        && isAnonymousAuth()
+        && isUuid(playerSessionId)
+        && hasExactFields(data, [
+          'schemaVersion',
+          'playerSessionId',
+          'authUid',
+          'tabClaimIdHash',
+          'createdAt',
+          'expiresAt',
+          'purgeAt'
+        ])
+        && data.schemaVersion == 1
+        && data.playerSessionId == playerSessionId
+        && data.authUid == request.auth.uid
+        && isContentHash(data.tabClaimIdHash)
+        && data.createdAt == request.time
+        && data.expiresAt is timestamp
+        && data.expiresAt > request.time
+        && data.expiresAt <= request.time + duration.value(24, 'h')
+        && hasExactPurgeDelay(data.expiresAt, data.purgeAt);
+    }
+
+    function validActivePlayerFields(data) {
+      return hasExactFields(data, [
+        'id',
+        'schemaVersion',
+        'displayName',
+        'state',
+        'currentGameId',
+        'gameRole',
+        'revision',
+        'createdAt',
+        'updatedAt',
+        'lastSeenAt',
+        'leaseExpiresAt',
+        'expiresAt',
+        'purgeAt',
+        'mediaReadiness'
+      ]);
+    }
+
+    function isMediaReadiness(value) {
+      return value == 'permission-needed'
+        || value == 'connecting'
+        || value == 'live'
+        || value == 'muted'
+        || value == 'denied'
+        || value == 'failed';
+    }
+
+    function validPlayerCreate(worldId, playerSessionId) {
+      let data = request.resource.data;
+      return ownsSessionAfter(worldId, playerSessionId)
+        && validActivePlayerFields(data)
+        && data.id == playerSessionId
+        && data.schemaVersion == 1
+        && isDisplayName(data.displayName)
+        && data.state == 'lobby'
+        && data.currentGameId == null
+        && data.gameRole == null
+        && data.revision == 0
+        && isNearRequestTime(data.createdAt)
+        && data.updatedAt == data.createdAt
+        && data.lastSeenAt == data.createdAt
+        && data.leaseExpiresAt == data.lastSeenAt + duration.value(90, 's')
+        && data.expiresAt == null
+        && data.purgeAt == null
+        && isMediaReadiness(data.mediaReadiness);
+    }
+
+    function validPlayerHeartbeat(worldId, playerSessionId) {
+      let before = resource.data;
+      let after = request.resource.data;
+      let changed = after.diff(before).affectedKeys();
+      return ownsSession(worldId, playerSessionId)
+        && isActivePlayerData(before)
+        && validActivePlayerFields(after)
+        && after.id == before.id
+        && after.schemaVersion == before.schemaVersion
+        && after.state == before.state
+        && after.currentGameId == before.currentGameId
+        && after.gameRole == before.gameRole
+        && after.revision == before.revision
+        && after.createdAt == before.createdAt
+        && after.expiresAt == null
+        && after.purgeAt == null
+        && isNearRequestTime(after.updatedAt)
+        && after.lastSeenAt == after.updatedAt
+        && after.leaseExpiresAt == after.lastSeenAt + duration.value(90, 's')
+        && isMediaReadiness(after.mediaReadiness)
+        && isDisplayName(after.displayName)
+        && (after.displayName == before.displayName || before.state == 'lobby')
+        && changed.hasOnly([
+          'displayName',
+          'updatedAt',
+          'lastSeenAt',
+          'leaseExpiresAt',
+          'mediaReadiness'
+        ]);
+    }
+
+    function gameRoleForParticipant(value) {
+      return value.role == 'audience'
+        ? 'audience'
+        : (value.performerSide == 'left'
+          ? 'performer-left'
+          : 'performer-right');
+    }
+
+    function validPlayerMembershipUpdate(worldId, playerSessionId) {
+      let before = resource.data;
+      let after = request.resource.data;
+      let current = gameAfter(worldId, after.currentGameId);
+      let membership = participantAfter(
+        worldId,
+        after.currentGameId,
+        playerSessionId
+      );
+      let accepted = gameCommandAfter(
+        worldId,
+        after.currentGameId,
+        current.lastAcceptedCommandId
+      );
+      let changed = after.diff(before).affectedKeys();
+      return validActivePlayerFields(after)
+        && isActivePlayerData(before)
+        && before.state == 'lobby'
+        && before.currentGameId == null
+        && before.gameRole == null
+        && after.state == 'game'
+        && isUuid(after.currentGameId)
+        && isActiveGameData(current)
+        && isCoordinator(worldId, current)
+        && membership.playerSessionId == playerSessionId
+        && membership.expiresAt == null
+        && after.gameRole == gameRoleForParticipant(membership)
+        && accepted.actorSessionId == playerSessionId
+        && (accepted.kind == 'create-game'
+          || accepted.kind == 'join-as-performer'
+          || accepted.kind == 'join-as-audience')
+        && after.id == before.id
+        && after.schemaVersion == before.schemaVersion
+        && after.displayName == before.displayName
+        && after.revision == before.revision + 1
+        && after.createdAt == before.createdAt
+        && after.updatedAt == request.time
+        && after.lastSeenAt == before.lastSeenAt
+        && after.leaseExpiresAt == before.leaseExpiresAt
+        && after.expiresAt == null
+        && after.purgeAt == null
+        && after.mediaReadiness == before.mediaReadiness
+        && changed.hasOnly([
+          'state',
+          'currentGameId',
+          'gameRole',
+          'revision',
+          'updatedAt'
+        ]);
+    }
+
+    function validPlayerReturnUpdate(worldId, playerSessionId) {
+      let before = resource.data;
+      let after = request.resource.data;
+      let ended = gameAfter(worldId, before.currentGameId);
+      let accepted = gameCommandAfter(
+        worldId,
+        before.currentGameId,
+        ended.lastAcceptedCommandId
+      );
+      let changed = after.diff(before).affectedKeys();
+      return validActivePlayerFields(after)
+        && isActivePlayerData(before)
+        && (before.state == 'game' || before.state == 'returning')
+        && before.currentGameId is string
+        && ended.endedAt is timestamp
+        && ended.expiresAt is timestamp
+        && ((accepted.kind == 'return-to-lobby'
+            && ended.status == 'in-game'
+            && ended.phase == 'report')
+          || (accepted.kind == 'leave-game'
+            && accepted.actorSessionId == ended.createdBySessionId
+            && ended.endReason == 'creator-left')
+          || (accepted.kind == 'abort-game'
+            && accepted.payload.reason == 'loading-failed'
+            && ended.endReason == 'loading-failed'))
+        && ownsSession(worldId, accepted.actorSessionId)
+        && after.state == 'lobby'
+        && after.currentGameId == null
+        && after.gameRole == null
+        && after.revision == before.revision + 1
+        && after.updatedAt == request.time
+        && changed.hasOnly([
+          'state',
+          'currentGameId',
+          'gameRole',
+          'revision',
+          'updatedAt'
+        ]);
+    }
+
+    function validPlayerLeaveUpdate(worldId, playerSessionId) {
+      let before = resource.data;
+      let after = request.resource.data;
+      let current = gameAfter(worldId, before.currentGameId);
+      let accepted = gameCommandAfter(
+        worldId,
+        before.currentGameId,
+        current.lastAcceptedCommandId
+      );
+      let membership = participantAfter(
+        worldId,
+        before.currentGameId,
+        playerSessionId
+      );
+      let changed = after.diff(before).affectedKeys();
+      return validActivePlayerFields(after)
+        && isActivePlayerData(before)
+        && before.state == 'game'
+        && before.currentGameId is string
+        && current.status == 'pending'
+        && isActiveGameData(current)
+        && accepted.kind == 'leave-game'
+        && accepted.actorSessionId == playerSessionId
+        && ownsSession(worldId, playerSessionId)
+        && membership.expiresAt is timestamp
+        && membership.purgeAt is timestamp
+        && after.state == 'lobby'
+        && after.currentGameId == null
+        && after.gameRole == null
+        && after.revision == before.revision + 1
+        && after.updatedAt == request.time
+        && changed.hasOnly([
+          'state',
+          'currentGameId',
+          'gameRole',
+          'revision',
+          'updatedAt'
+        ]);
+    }
+
+    function validAbandonedPlayerFields(data) {
+      return hasExactFields(data, [
+        'id',
+        'schemaVersion',
+        'displayName',
+        'state',
+        'currentGameId',
+        'gameRole',
+        'revision',
+        'createdAt',
+        'updatedAt',
+        'lastSeenAt',
+        'leaseExpiresAt',
+        'expiresAt',
+        'purgeAt',
+        'mediaReadiness',
+        'abandonedAt',
+        'reason'
+      ]);
+    }
+
+    function validPlayerAbandon(worldId, playerSessionId) {
+      let before = resource.data;
+      let after = request.resource.data;
+      let changed = after.diff(before).affectedKeys();
+      return ownsSession(worldId, playerSessionId)
+        && isActivePlayerData(before)
+        && before.state == 'lobby'
+        && before.currentGameId == null
+        && before.gameRole == null
+        && validAbandonedPlayerFields(after)
+        && after.id == before.id
+        && after.schemaVersion == before.schemaVersion
+        && after.displayName == before.displayName
+        && after.state == 'abandoned'
+        && after.currentGameId == null
+        && after.gameRole == null
+        && after.revision == before.revision + 1
+        && after.createdAt == before.createdAt
+        && after.updatedAt == after.abandonedAt
+        && isNearRequestTime(after.abandonedAt)
+        && after.lastSeenAt == before.lastSeenAt
+        && after.leaseExpiresAt == before.leaseExpiresAt
+        && after.expiresAt == after.abandonedAt
+        && hasExactPurgeDelay(after.expiresAt, after.purgeAt)
+        && after.mediaReadiness == before.mediaReadiness
+        && (after.reason == 'user-request'
+          || after.reason == 'session-rotation')
+        && changed.hasOnly([
+          'state',
+          'currentGameId',
+          'gameRole',
+          'revision',
+          'updatedAt',
+          'expiresAt',
+          'purgeAt',
+          'abandonedAt',
+          'reason'
+        ]);
+    }
+
+    function validCommandFields(data) {
+      return hasExactFields(data, [
+        'schemaVersion',
+        'commandId',
+        'actorSessionId',
+        'worldId',
+        'targetType',
+        'targetId',
+        'gameId',
+        'expectedGameRevision',
+        'expectedGameStatus',
+        'expectedGamePhase',
+        'payloadHash',
+        'clientCreatedAt',
+        'submittedAt',
+        'notAfter',
+        'expiresAt',
+        'purgeAt',
+        'kind',
+        'payload'
+      ]);
+    }
+
+    function validMediaConsent(value) {
+      return hasExactFields(value, [
+          'camera',
+          'microphone',
+          'audienceReactionOptIn'
+        ])
+        && (value.camera == 'unknown'
+          || value.camera == 'granted'
+          || value.camera == 'denied')
+        && (value.microphone == 'unknown'
+          || value.microphone == 'granted'
+          || value.microphone == 'denied')
+        && value.audienceReactionOptIn is bool;
+    }
+
+    function validCommandPayload(data) {
+      return (data.kind == 'create-session'
+          && hasExactFields(data.payload, ['displayName', 'tabClaimIdHash'])
+          && isDisplayName(data.payload.displayName)
+          && isContentHash(data.payload.tabClaimIdHash))
+        || (data.kind == 'heartbeat'
+          && hasExactFields(data.payload, ['leaseExpiresAt'])
+          && data.payload.leaseExpiresAt is timestamp
+          && isNearRequestTime(
+            data.payload.leaseExpiresAt - duration.value(90, 's')
+          ))
+        || (data.kind == 'abandon-session'
+          && hasExactFields(data.payload, ['reason'])
+          && (data.payload.reason == 'user-request'
+            || data.payload.reason == 'session-rotation'))
+        || (data.kind == 'create-game'
+          && hasExactFields(data.payload, ['catalogVersion'])
+          && data.payload.catalogVersion is int
+          && data.payload.catalogVersion >= 1)
+        || ((data.kind == 'join-as-performer'
+            || data.kind == 'leave-game'
+            || data.kind == 'begin-reveal'
+            || data.kind == 'return-to-lobby')
+          && hasExactFields(data.payload, []))
+        || (data.kind == 'join-as-audience'
+          && hasExactFields(data.payload, ['audienceOfferCommandId'])
+          && isUuid(data.payload.audienceOfferCommandId))
+        || (data.kind == 'set-ready'
+          && hasExactFields(data.payload, ['ready', 'mediaConsent'])
+          && data.payload.ready is bool
+          && validMediaConsent(data.payload.mediaConsent))
+        || (data.kind == 'start-loading'
+          && hasExactFields(data.payload, ['matchupSnapshot'])
+          && data.payload.matchupSnapshot is map)
+        || (data.kind == 'advance-timed-phase'
+          && hasExactFields(data.payload, ['nextPhase'])
+          && (data.payload.nextPhase == 'snap-left'
+            || data.payload.nextPhase == 'intermission'
+            || data.payload.nextPhase == 'snap-right'
+            || data.payload.nextPhase == 'comeback'))
+        || ((data.kind == 'mark-disconnected'
+            || data.kind == 'resume-participant')
+          && hasExactFields(data.payload, ['participantSessionId'])
+          && isUuid(data.payload.participantSessionId))
+        || (data.kind == 'begin-vote'
+          && hasExactFields(data.payload, ['votingWindowId'])
+          && isUuid(data.payload.votingWindowId))
+        || (data.kind == 'submit-ballot'
+          && hasExactFields(data.payload, ['votingWindowId', 'positionMilli'])
+          && isUuid(data.payload.votingWindowId)
+          && data.payload.positionMilli is int
+          && data.payload.positionMilli >= 0
+          && data.payload.positionMilli <= 1000)
+        || (data.kind == 'close-vote-and-publish-report'
+          && hasExactFields(data.payload, [
+            'votingWindowId',
+            'eligibleAudienceCount',
+            'connectedAudienceCount'
+          ])
+          && isUuid(data.payload.votingWindowId)
+          && data.payload.eligibleAudienceCount is int
+          && data.payload.eligibleAudienceCount >= 0
+          && data.payload.eligibleAudienceCount <= 14
+          && data.payload.connectedAudienceCount is int
+          && data.payload.connectedAudienceCount >= 0
+          && data.payload.connectedAudienceCount <= data.payload.eligibleAudienceCount)
+        || (data.kind == 'abort-game'
+          && hasExactFields(data.payload, [
+            'participantSessionId',
+            'reason',
+            'votingWindowId'
+          ])
+          && isUuid(data.payload.participantSessionId)
+          && ((data.payload.reason == 'disconnect-grace-expired'
+              && isUuid(data.payload.votingWindowId))
+            || (data.payload.reason == 'loading-failed'
+              && data.payload.votingWindowId == null)));
+    }
+
+    function validCommandEnvelopeBase(data, worldId, commandId) {
+      return validCommandFields(data)
+        && data.schemaVersion == 1
+        && data.commandId == commandId
+        && isUuid(data.commandId)
+        && isUuid(data.actorSessionId)
+        && data.worldId == worldId
+        && worldId == 'main'
+        && isContentHash(data.payloadHash)
+        && data.clientCreatedAt is timestamp
+        && data.submittedAt == request.time
+        && data.notAfter is timestamp
+        && data.notAfter > request.time
+        && data.notAfter > data.clientCreatedAt
+        && data.expiresAt == data.notAfter
+        && hasExactPurgeDelay(data.expiresAt, data.purgeAt);
+    }
+
+    function validCommandEnvelope(data, worldId, commandId) {
+      return validCommandEnvelopeBase(data, worldId, commandId)
+        && validCommandPayload(data);
+    }
+
+    function validSessionCommandCreate(worldId, playerSessionId, commandId) {
+      let data = request.resource.data;
+      let owner = bindingAfter(worldId, playerSessionId);
+      return validCommandEnvelope(data, worldId, commandId)
+        && ownsSessionAfter(worldId, playerSessionId)
+        && data.actorSessionId == playerSessionId
+        && data.targetType == 'session'
+        && data.targetId == playerSessionId
+        && data.gameId == null
+        && data.expectedGameRevision == null
+        && data.expectedGameStatus == null
+        && data.expectedGamePhase == null
+        && data.notAfter <= request.time + duration.value(5, 'm')
+        && (
+          (data.kind == 'create-session'
+            && data.payload.tabClaimIdHash == owner.tabClaimIdHash
+            && playerAfter(worldId, playerSessionId).displayName == data.payload.displayName)
+          || (data.kind == 'heartbeat'
+            && isActivePlayerData(player(worldId, playerSessionId)))
+          || (data.kind == 'abandon-session'
+            && isActivePlayerData(player(worldId, playerSessionId)))
+        );
+    }
+
+    function commandMatchesGame(data, current, worldId, gameId) {
+      return data.targetType == 'game'
+        && data.targetId == gameId
+        && data.gameId == gameId
+        && data.worldId == worldId
+        && data.expectedGameRevision == current.revision
+        && data.expectedGameStatus == current.status
+        && data.expectedGamePhase == current.phase;
+    }
+
+    function validGameCommandRole(data, current, worldId, gameId) {
+      let membership = participant(worldId, gameId, data.actorSessionId);
+      return ((data.kind == 'start-loading'
+            || data.kind == 'begin-reveal'
+            || data.kind == 'advance-timed-phase'
+            || data.kind == 'begin-vote'
+            || data.kind == 'close-vote-and-publish-report')
+          && data.actorSessionId == current.coordinatorSessionId)
+        || ((data.kind == 'join-as-performer'
+            || data.kind == 'join-as-audience')
+          && player(worldId, data.actorSessionId).state == 'lobby')
+        || ((data.kind == 'leave-game'
+            || data.kind == 'set-ready'
+            || data.kind == 'submit-ballot'
+            || data.kind == 'return-to-lobby')
+          && membership.playerSessionId == data.actorSessionId
+          && membership.expiresAt == null)
+        || ((data.kind == 'mark-disconnected'
+            || data.kind == 'resume-participant')
+          && membership.playerSessionId == data.actorSessionId
+          && (data.payload.participantSessionId == data.actorSessionId
+            || data.actorSessionId == current.coordinatorSessionId))
+        || (data.kind == 'abort-game'
+          && membership.playerSessionId == data.actorSessionId
+          && membership.expiresAt == null);
+    }
+
+    function validTimedCommandDeadline(data, current) {
+      return (data.kind == 'submit-ballot'
+          && current.phase == 'vote'
+          && data.notAfter <= current.phaseEndsAt)
+        || ((data.kind == 'advance-timed-phase'
+            || data.kind == 'begin-vote'
+            || data.kind == 'close-vote-and-publish-report')
+          && current.phaseEndsAt is timestamp
+          && data.notAfter <= current.phaseEndsAt + duration.value(15, 's'))
+        || (data.kind == 'begin-reveal'
+          && current.preparationEndsAt is timestamp
+          && data.notAfter <= current.preparationEndsAt + duration.value(15, 's'))
+        || ((data.kind != 'submit-ballot'
+            && data.kind != 'advance-timed-phase'
+            && data.kind != 'begin-vote'
+            && data.kind != 'close-vote-and-publish-report'
+            && data.kind != 'begin-reveal')
+          && data.notAfter <= request.time + duration.value(15, 'm'));
+    }
+
+    function validGameCommandState(data, current, worldId, gameId) {
+      let membership = participant(worldId, gameId, data.actorSessionId);
+      return (data.kind == 'join-as-performer'
+          && current.status == 'pending'
+          && current.phase == null)
+        || (data.kind == 'join-as-audience'
+          && current.status == 'pending'
+          && current.phase == null
+          && current.rightPerformerSessionId is string
+          && current.participantCount < 16
+          && gameCommand(worldId, gameId, data.payload.audienceOfferCommandId).kind == 'join-as-performer'
+          && gameCommand(worldId, gameId, data.payload.audienceOfferCommandId).actorSessionId == data.actorSessionId)
+        || (data.kind == 'leave-game' && current.status == 'pending')
+        || (data.kind == 'set-ready'
+          && (current.status == 'pending' || current.status == 'loading')
+          && current.phase == null)
+        || (data.kind == 'start-loading'
+          && current.status == 'pending'
+          && current.phase == null
+          && current.rightPerformerSessionId is string)
+        || (data.kind == 'begin-reveal'
+          && current.status == 'loading'
+          && current.phase == null)
+        || (data.kind == 'advance-timed-phase'
+          && current.status == 'in-game'
+          && ((current.phase == 'reveal' && data.payload.nextPhase == 'snap-left')
+            || (current.phase == 'snap-left' && data.payload.nextPhase == 'intermission')
+            || (current.phase == 'intermission' && data.payload.nextPhase == 'snap-right')
+            || (current.phase == 'snap-right' && data.payload.nextPhase == 'comeback')))
+        || (data.kind == 'mark-disconnected'
+          && participant(
+            worldId,
+            gameId,
+            data.payload.participantSessionId
+          ).playerSessionId == data.payload.participantSessionId
+          && participant(
+            worldId,
+            gameId,
+            data.payload.participantSessionId
+          ).disconnectedAt == null)
+        || (data.kind == 'resume-participant'
+          && participant(
+            worldId,
+            gameId,
+            data.payload.participantSessionId
+          ).playerSessionId == data.payload.participantSessionId
+          && participant(
+            worldId,
+            gameId,
+            data.payload.participantSessionId
+          ).disconnectedAt is timestamp
+          && participant(
+            worldId,
+            gameId,
+            data.payload.participantSessionId
+          ).disconnectGraceEndsAt >= request.time)
+        || (data.kind == 'begin-vote'
+          && current.status == 'in-game'
+          && current.phase == 'comeback')
+        || (data.kind == 'submit-ballot'
+          && current.status == 'in-game'
+          && current.phase == 'vote'
+          && current.phaseEndsAt > request.time
+          && data.payload.votingWindowId == current.votingWindowId
+          && membership.role == 'audience'
+          && membership.voteEligible == true
+          && membership.votingWindowId == current.votingWindowId)
+        || (data.kind == 'close-vote-and-publish-report'
+          && current.status == 'in-game'
+          && current.phase == 'vote'
+          && data.payload.votingWindowId == current.votingWindowId)
+        || (data.kind == 'abort-game'
+          && ((data.payload.reason == 'disconnect-grace-expired'
+              && participant(
+                worldId,
+                gameId,
+                data.payload.participantSessionId
+              ).disconnectGraceEndsAt is timestamp
+              && participant(
+                worldId,
+                gameId,
+                data.payload.participantSessionId
+              ).disconnectGraceEndsAt <= request.time)
+            || (data.payload.reason == 'loading-failed'
+              && data.actorSessionId == current.coordinatorSessionId
+              && current.status == 'loading')))
+        || (data.kind == 'return-to-lobby'
+          && current.status == 'in-game'
+          && current.phase == 'report'
+          && current.phaseEndsAt <= request.time);
+    }
+
+    function validCreateGameCommand(data, worldId, gameId) {
+      let created = gameAfter(worldId, gameId);
+      return data.kind == 'create-game'
+        && data.actorSessionId == created.createdBySessionId
+        && data.targetType == 'game'
+        && data.targetId == gameId
+        && data.gameId == gameId
+        && data.expectedGameRevision == null
+        && data.expectedGameStatus == null
+        && data.expectedGamePhase == null
+        && data.payload.catalogVersion == created.catalogVersion
+        && data.notAfter <= request.time + duration.value(15, 'm');
+    }
+
+    function validGameCommandCreate(worldId, gameId, commandId) {
+      let data = request.resource.data;
+      let current = game(worldId, gameId);
+      return validCommandEnvelopeBase(data, worldId, commandId)
+        && ownsSession(worldId, data.actorSessionId)
+        && isActivePlayerData(player(worldId, data.actorSessionId))
+        && (
+          (data.kind == 'abort-game'
+            && hasExactFields(data.payload, [
+              'participantSessionId',
+              'reason',
+              'votingWindowId'
+            ])
+            && isUuid(data.payload.participantSessionId)
+            && ((data.payload.reason == 'disconnect-grace-expired'
+                && isUuid(data.payload.votingWindowId))
+              || (data.payload.reason == 'loading-failed'
+                && data.payload.votingWindowId == null))
+            && isActiveGameData(current)
+            && commandMatchesGame(data, current, worldId, gameId)
+            && validGameCommandRole(data, current, worldId, gameId)
+            && validTimedCommandDeadline(data, current)
+            && validGameCommandState(data, current, worldId, gameId))
+          || (data.kind != 'abort-game'
+            && validCommandPayload(data)
+            && (validCreateGameCommand(data, worldId, gameId)
+              || (isActiveGameData(current)
+                && commandMatchesGame(data, current, worldId, gameId)
+                && validGameCommandRole(data, current, worldId, gameId)
+                && validTimedCommandDeadline(data, current)
+                && validGameCommandState(data, current, worldId, gameId))))
+        );
+    }
+
+    function validAssetReference(value) {
+      return hasExactFields(value, ['path', 'contentHash'])
+        && value.path is string
+        && value.path.size() >= 1
+        && value.path.size() <= 512
+        && isContentHash(value.contentHash);
+    }
+
+    function validAvatarSnapshot(value) {
+      return hasExactFields(value, [
+          'id',
+          'version',
+          'displayName',
+          'description',
+          'portraitAsset',
+          'fullBodyAsset',
+          'staticAsset',
+          'accessibilityLabel'
+        ])
+        && value.id is string
+        && value.version is int
+        && value.version >= 1;
+    }
+
+    function validStageSnapshot(value) {
+      return hasExactFields(value, [
+          'id',
+          'version',
+          'displayName',
+          'description',
+          'sceneAsset',
+          'backgroundAsset',
+          'accessibilityLabel'
+        ])
+        && value.id is string
+        && value.version is int
+        && value.version >= 1;
+    }
+
+    function validPromptSnapshot(value) {
+      return hasExactFields(value, [
+          'id',
+          'version',
+          'locale',
+          'text',
+          'category',
+          'target',
+          'safetyTier',
+          'moderationTags'
+        ])
+        && value.id is string
+        && value.version is int
+        && value.version >= 1
+        && value.locale == 'en-US'
+        && value.category == 'playful-roast'
+        && value.target == 'opponent'
+        && (value.safetyTier == 'all-ages' || value.safetyTier == 'teen')
+        && value.moderationTags is list
+        && value.moderationTags.size() <= 16;
+    }
+
+    function validMatchupSnapshot(value, leftId, rightId, catalogVersion) {
+      return hasExactFields(value, [
+          'catalogVersion',
+          'leftPlayer',
+          'rightPlayer',
+          'leftAvatar',
+          'rightAvatar',
+          'stage',
+          'prompt'
+        ])
+        && value.catalogVersion == catalogVersion
+        && hasExactFields(value.leftPlayer, ['playerSessionId', 'displayName'])
+        && hasExactFields(value.rightPlayer, ['playerSessionId', 'displayName'])
+        && value.leftPlayer.playerSessionId == leftId
+        && value.rightPlayer.playerSessionId == rightId
+        && leftId != rightId
+        && isDisplayName(value.leftPlayer.displayName)
+        && isDisplayName(value.rightPlayer.displayName)
+        && value.leftAvatar is map
+        && value.leftAvatar.id is string
+        && value.rightAvatar is map
+        && value.rightAvatar.id is string
+        && value.leftAvatar.id != value.rightAvatar.id
+        && value.stage is map
+        && value.stage.id is string
+        && value.prompt is map
+        && value.prompt.id is string;
+    }
+
+    function validRoleMediaPolicy(value, camera, microphone) {
+      return hasExactFields(value, ['camera', 'microphone'])
+        && value.camera == camera
+        && value.microphone == microphone;
+    }
+
+    function validMediaPolicy(value, key) {
+      return hasExactFields(value, [
+          'key',
+          'revision',
+          'leftPerformer',
+          'rightPerformer',
+          'audience'
+        ])
+        && value.key == key
+        && value.revision == 1
+        && (
+          (key == 'loading'
+            && validRoleMediaPolicy(value.leftPerformer, 'off', 'off')
+            && validRoleMediaPolicy(value.rightPerformer, 'off', 'off')
+            && validRoleMediaPolicy(value.audience, 'off', 'off'))
+          || (key == 'reveal'
+            && validRoleMediaPolicy(value.leftPerformer, 'publish', 'off')
+            && validRoleMediaPolicy(value.rightPerformer, 'publish', 'off')
+            && validRoleMediaPolicy(value.audience, 'receive', 'receive'))
+          || (key == 'snap-left'
+            && validRoleMediaPolicy(value.leftPerformer, 'publish', 'publish')
+            && validRoleMediaPolicy(value.rightPerformer, 'publish', 'off')
+            && validRoleMediaPolicy(value.audience, 'receive', 'receive'))
+          || (key == 'intermission'
+            && validRoleMediaPolicy(value.leftPerformer, 'publish', 'off')
+            && validRoleMediaPolicy(value.rightPerformer, 'publish', 'off')
+            && validRoleMediaPolicy(value.audience, 'receive', 'receive'))
+          || (key == 'snap-right'
+            && validRoleMediaPolicy(value.leftPerformer, 'publish', 'off')
+            && validRoleMediaPolicy(value.rightPerformer, 'publish', 'publish')
+            && validRoleMediaPolicy(value.audience, 'receive', 'receive'))
+          || (key == 'comeback'
+            && validRoleMediaPolicy(value.leftPerformer, 'publish', 'publish')
+            && validRoleMediaPolicy(value.rightPerformer, 'publish', 'publish')
+            && validRoleMediaPolicy(value.audience, 'receive', 'receive'))
+          || (key == 'vote'
+            && validRoleMediaPolicy(value.leftPerformer, 'publish', 'off')
+            && validRoleMediaPolicy(value.rightPerformer, 'publish', 'off')
+            && validRoleMediaPolicy(value.audience, 'publish', 'publish'))
+          || (key == 'report'
+            && validRoleMediaPolicy(value.leftPerformer, 'off', 'off')
+            && validRoleMediaPolicy(value.rightPerformer, 'off', 'off')
+            && validRoleMediaPolicy(value.audience, 'off', 'off'))
+        );
+    }
+
+    function validGameFields(data) {
+      let fields = [
+        'id',
+        'worldId',
+        'schemaVersion',
+        'revision',
+        'createdBySessionId',
+        'coordinatorSessionId',
+        'leftPerformerSessionId',
+        'rightPerformerSessionId',
+        'participantCount',
+        'audienceCount',
+        'catalogVersion',
+        'createdAt',
+        'updatedAt',
+        'endedAt',
+        'returnToLobbyAt',
+        'expiresAt',
+        'purgeAt',
+        'endReason',
+        'lastAcceptedCommandId',
+        'status',
+        'phase',
+        'preparationStartedAt',
+        'preparationEndsAt',
+        'phaseStartedAt',
+        'phaseEndsAt',
+        'currentTurn',
+        'rosterLockedAt',
+        'matchupSnapshot',
+        'mediaPolicy',
+        'report'
+      ];
+      return (data.phase == 'vote'
+          && hasExactFields(data, fields.concat(['votingWindowId'])))
+        || (data.phase != 'vote' && hasExactFields(data, fields));
+    }
+
+    function validGameEnvelope(data, worldId, gameId) {
+      return validGameFields(data)
+        && data.id == gameId
+        && isUuid(data.id)
+        && data.worldId == worldId
+        && worldId == 'main'
+        && data.schemaVersion == 1
+        && data.revision is int
+        && data.revision >= 0
+        && data.participantCount is int
+        && data.participantCount >= 1
+        && data.participantCount <= 16
+        && data.audienceCount is int
+        && data.audienceCount >= 0
+        && data.audienceCount <= 14
+        && data.participantCount == data.audienceCount + 2
+        && data.rightPerformerSessionId is string
+        && data.rightPerformerSessionId != data.leftPerformerSessionId
+        && data.catalogVersion is int
+        && data.catalogVersion >= 1
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function validPendingGameCreate(worldId, gameId) {
+      let data = request.resource.data;
+      let accepted = gameCommandAfter(worldId, gameId, data.lastAcceptedCommandId);
+      let creator = player(worldId, data.createdBySessionId);
+      let left = participantAfter(worldId, gameId, data.createdBySessionId);
+      return isWorldOpen(worldId)
+        && ownsSession(worldId, data.createdBySessionId)
+        && isActivePlayerData(creator)
+        && validGameFields(data)
+        && data.id == gameId
+        && isUuid(data.id)
+        && data.worldId == worldId
+        && data.schemaVersion == 1
+        && data.revision == 0
+        && data.createdBySessionId == data.coordinatorSessionId
+        && data.createdBySessionId == data.leftPerformerSessionId
+        && data.rightPerformerSessionId == null
+        && data.participantCount == 1
+        && data.audienceCount == 0
+        && data.catalogVersion == accepted.payload.catalogVersion
+        && data.createdAt == request.time
+        && data.updatedAt == request.time
+        && data.endedAt == null
+        && data.returnToLobbyAt == null
+        && data.expiresAt == null
+        && data.purgeAt == null
+        && data.endReason == null
+        && data.status == 'pending'
+        && data.phase == null
+        && data.preparationStartedAt == null
+        && data.preparationEndsAt == null
+        && data.phaseStartedAt == null
+        && data.phaseEndsAt == null
+        && data.currentTurn == 'none'
+        && data.rosterLockedAt == null
+        && data.matchupSnapshot == null
+        && data.mediaPolicy == null
+        && data.report == null
+        && accepted.kind == 'create-game'
+        && accepted.actorSessionId == data.createdBySessionId
+        && accepted.commandId == data.lastAcceptedCommandId
+        && left.role == 'performer'
+        && left.performerSide == 'left'
+        && left.playerSessionId == data.createdBySessionId;
+    }
+
+    function transitionCommandMatches(worldId, gameId, before, after, kind) {
+      let accepted = gameCommand(worldId, gameId, after.lastAcceptedCommandId);
+      return accepted.commandId == after.lastAcceptedCommandId
+        && accepted.commandId != before.lastAcceptedCommandId
+        && accepted.kind == kind
+        && accepted.actorSessionId == before.coordinatorSessionId
+        && accepted.worldId == worldId
+        && accepted.gameId == gameId
+        && accepted.targetType == 'game'
+        && accepted.targetId == gameId
+        && accepted.expectedGameRevision == before.revision
+        && accepted.expectedGameStatus == before.status
+        && accepted.expectedGamePhase == before.phase
+        && accepted.notAfter >= request.time;
+    }
+
+    function validGameUpdateBase(worldId, gameId) {
+      let before = resource.data;
+      let after = request.resource.data;
+      return isActiveGameData(before)
+        && (after.keys().hasOnly(before.keys())
+          || (after.phase == 'vote' && validGameFields(after)))
+        && after.id == before.id
+        && after.id == gameId
+        && after.worldId == before.worldId
+        && after.worldId == worldId
+        && after.schemaVersion == before.schemaVersion
+        && after.revision == before.revision + 1
+        && after.createdBySessionId == before.createdBySessionId
+        && after.coordinatorSessionId == before.coordinatorSessionId
+        && after.leftPerformerSessionId == before.leftPerformerSessionId
+        && after.createdAt == before.createdAt
+        && after.catalogVersion == before.catalogVersion
+        && after.updatedAt == request.time;
+    }
+
+    function validParticipantFields(data) {
+      return hasExactFields(data, [
+        'schemaVersion',
+        'playerSessionId',
+        'displayNameSnapshot',
+        'role',
+        'performerSide',
+        'joinedAt',
+        'readyAt',
+        'rosterRevision',
+        'voteEligible',
+        'votingWindowId',
+        'mediaConsent',
+        'mediaReadiness',
+        'disconnectedAt',
+        'disconnectGraceEndsAt',
+        'expiresAt',
+        'purgeAt'
+      ]);
+    }
+
+    function validParticipantValue(data, playerSessionId) {
+      return validParticipantFields(data)
+        && data.schemaVersion == 1
+        && data.playerSessionId == playerSessionId
+        && isDisplayName(data.displayNameSnapshot)
+        && data.joinedAt is timestamp
+        && data.rosterRevision is int
+        && data.rosterRevision >= 0
+        && validMediaConsent(data.mediaConsent)
+        && isMediaReadiness(data.mediaReadiness)
+        && ((data.disconnectedAt == null && data.disconnectGraceEndsAt == null)
+          || (data.disconnectedAt is timestamp
+            && data.disconnectGraceEndsAt == data.disconnectedAt + duration.value(15, 's')))
+        && ((data.expiresAt == null && data.purgeAt == null)
+          || hasExactPurgeDelay(data.expiresAt, data.purgeAt))
+        && ((data.role == 'performer'
+            && (data.performerSide == 'left' || data.performerSide == 'right')
+            && data.voteEligible == false
+            && data.votingWindowId == null)
+          || (data.role == 'audience'
+            && data.performerSide == null
+            && data.voteEligible == (data.votingWindowId != null)));
+    }
+
+    function validParticipantCreate(worldId, gameId, playerSessionId) {
+      let data = request.resource.data;
+      let current = gameAfter(worldId, gameId);
+      let accepted = gameCommandAfter(worldId, gameId, current.lastAcceptedCommandId);
+      return validParticipantValue(data, playerSessionId)
+        && isActiveGameData(current)
+        && isCoordinator(worldId, current)
+        && current.status == 'pending'
+        && current.phase == null
+        && data.expiresAt == null
+        && data.purgeAt == null
+        && data.joinedAt == request.time
+        && data.readyAt == null
+        && data.rosterRevision == current.revision
+        && data.mediaConsent.camera == 'unknown'
+        && data.mediaConsent.microphone == 'unknown'
+        && data.mediaReadiness == 'permission-needed'
+        && data.disconnectedAt == null
+        && data.disconnectGraceEndsAt == null
+        && accepted.actorSessionId == playerSessionId
+        && accepted.commandId == current.lastAcceptedCommandId
+        && (
+          (accepted.kind == 'create-game'
+            && current.createdBySessionId == playerSessionId
+            && data.role == 'performer'
+            && data.performerSide == 'left')
+          || (accepted.kind == 'join-as-performer'
+            && current.rightPerformerSessionId == playerSessionId
+            && data.role == 'performer'
+            && data.performerSide == 'right')
+          || (accepted.kind == 'join-as-audience'
+            && playerSessionId != current.leftPerformerSessionId
+            && playerSessionId != current.rightPerformerSessionId
+            && data.role == 'audience'
+            && data.performerSide == null)
+        );
+    }
+
+    function validParticipantOwnerUpdate(worldId, gameId, playerSessionId) {
+      let before = resource.data;
+      let after = request.resource.data;
+      let current = game(worldId, gameId);
+      let changed = after.diff(before).affectedKeys();
+      return ownsSession(worldId, playerSessionId)
+        && isActiveGameData(current)
+        && (current.status == 'pending' || current.status == 'loading')
+        && current.phase == null
+        && validParticipantValue(after, playerSessionId)
+        && after.schemaVersion == before.schemaVersion
+        && after.playerSessionId == before.playerSessionId
+        && after.displayNameSnapshot == before.displayNameSnapshot
+        && after.role == before.role
+        && after.performerSide == before.performerSide
+        && after.joinedAt == before.joinedAt
+        && after.rosterRevision == before.rosterRevision
+        && after.voteEligible == before.voteEligible
+        && after.votingWindowId == before.votingWindowId
+        && after.disconnectedAt == before.disconnectedAt
+        && after.disconnectGraceEndsAt == before.disconnectGraceEndsAt
+        && after.expiresAt == null
+        && after.purgeAt == null
+        && (after.readyAt == null || isNearRequestTime(after.readyAt))
+        && changed.hasOnly(['readyAt', 'mediaConsent', 'mediaReadiness']);
+    }
+
+    function validParticipantDisconnectUpdate(worldId, gameId, playerSessionId) {
+      let before = resource.data;
+      let after = request.resource.data;
+      let current = game(worldId, gameId);
+      let changed = after.diff(before).affectedKeys();
+      return isActiveGameData(current)
+        && (ownsSession(worldId, playerSessionId)
+          || isCoordinator(worldId, current))
+        && validParticipantValue(after, playerSessionId)
+        && after.schemaVersion == before.schemaVersion
+        && after.playerSessionId == before.playerSessionId
+        && after.displayNameSnapshot == before.displayNameSnapshot
+        && after.role == before.role
+        && after.performerSide == before.performerSide
+        && after.joinedAt == before.joinedAt
+        && after.readyAt == before.readyAt
+        && after.rosterRevision == before.rosterRevision
+        && after.voteEligible == before.voteEligible
+        && after.votingWindowId == before.votingWindowId
+        && after.mediaConsent == before.mediaConsent
+        && after.mediaReadiness == before.mediaReadiness
+        && after.expiresAt == null
+        && after.purgeAt == null
+        && (
+          (before.disconnectedAt == null
+            && isNearRequestTime(after.disconnectedAt)
+            && after.disconnectGraceEndsAt == after.disconnectedAt + duration.value(15, 's'))
+          || (before.disconnectedAt is timestamp
+            && before.disconnectGraceEndsAt >= request.time
+            && after.disconnectedAt == null
+            && after.disconnectGraceEndsAt == null)
+        )
+        && changed.hasOnly(['disconnectedAt', 'disconnectGraceEndsAt']);
+    }
+
+    function validParticipantExpiryUpdate(worldId, gameId, playerSessionId) {
+      let before = resource.data;
+      let after = request.resource.data;
+      let ended = gameAfter(worldId, gameId);
+      let accepted = gameCommandAfter(
+        worldId,
+        gameId,
+        ended.lastAcceptedCommandId
+      );
+      let changed = after.diff(before).affectedKeys();
+      return ended.endedAt is timestamp
+        && ((accepted.kind == 'return-to-lobby'
+            && ended.status == 'in-game'
+            && ended.phase == 'report')
+          || (accepted.kind == 'leave-game'
+            && accepted.actorSessionId == ended.createdBySessionId
+            && ended.endReason == 'creator-left')
+          || (accepted.kind == 'abort-game'
+            && accepted.payload.reason == 'loading-failed'
+            && ended.endReason == 'loading-failed'))
+        && ownsSession(worldId, accepted.actorSessionId)
+        && validParticipantValue(after, playerSessionId)
+        && after.expiresAt == ended.expiresAt
+        && after.purgeAt == ended.purgeAt
+        && changed.hasOnly(['expiresAt', 'purgeAt']);
+    }
+
+    function validParticipantLeaveExpiry(worldId, gameId, playerSessionId) {
+      let before = resource.data;
+      let after = request.resource.data;
+      let current = gameAfter(worldId, gameId);
+      let accepted = gameCommandAfter(
+        worldId,
+        gameId,
+        current.lastAcceptedCommandId
+      );
+      let changed = after.diff(before).affectedKeys();
+      return current.status == 'pending'
+        && isActiveGameData(current)
+        && accepted.kind == 'leave-game'
+        && accepted.actorSessionId == playerSessionId
+        && ownsSession(worldId, playerSessionId)
+        && validParticipantValue(after, playerSessionId)
+        && isNearRequestTime(after.expiresAt)
+        && hasExactPurgeDelay(after.expiresAt, after.purgeAt)
+        && changed.hasOnly(['expiresAt', 'purgeAt']);
+    }
+
+    function validPendingRosterUpdate(worldId, gameId) {
+      let before = resource.data;
+      let after = request.resource.data;
+      let accepted = gameCommand(worldId, gameId, after.lastAcceptedCommandId);
+      let joined = participantAfter(worldId, gameId, accepted.actorSessionId);
+      let changed = after.diff(before).affectedKeys();
+      return before.status == 'pending'
+        && after.status == 'pending'
+        && before.phase == null
+        && after.phase == null
+        && validGameUpdateBase(worldId, gameId)
+        && isCoordinator(worldId, before)
+        && isActiveGameData(after)
+        && after.participantCount == before.participantCount + 1
+        && after.participantCount <= 16
+        && after.preparationStartedAt == null
+        && after.preparationEndsAt == null
+        && after.phaseStartedAt == null
+        && after.phaseEndsAt == null
+        && after.currentTurn == 'none'
+        && after.rosterLockedAt == null
+        && after.matchupSnapshot == null
+        && after.mediaPolicy == null
+        && after.report == null
+        && accepted.notAfter >= request.time
+        && accepted.expectedGameRevision == before.revision
+        && accepted.expectedGameStatus == 'pending'
+        && accepted.expectedGamePhase == null
+        && joined.playerSessionId == accepted.actorSessionId
+        && joined.rosterRevision == after.revision
+        && (
+          (accepted.kind == 'join-as-performer'
+            && before.rightPerformerSessionId == null
+            && after.rightPerformerSessionId == accepted.actorSessionId
+            && after.audienceCount == before.audienceCount
+            && joined.role == 'performer'
+            && joined.performerSide == 'right')
+          || (accepted.kind == 'join-as-audience'
+            && before.rightPerformerSessionId is string
+            && after.rightPerformerSessionId == before.rightPerformerSessionId
+            && after.audienceCount == before.audienceCount + 1
+            && after.audienceCount <= 14
+            && joined.role == 'audience'
+            && joined.performerSide == null)
+        )
+        && changed.hasOnly([
+          'revision',
+          'rightPerformerSessionId',
+          'participantCount',
+          'audienceCount',
+          'updatedAt',
+          'lastAcceptedCommandId'
+        ]);
+    }
+
+    function validPendingLeaveUpdate(worldId, gameId) {
+      let before = resource.data;
+      let after = request.resource.data;
+      let accepted = gameCommand(worldId, gameId, after.lastAcceptedCommandId);
+      let leaving = participantAfter(
+        worldId,
+        gameId,
+        accepted.actorSessionId
+      );
+      let changed = after.diff(before).affectedKeys();
+      return before.status == 'pending'
+        && after.status == 'pending'
+        && before.phase == null
+        && after.phase == null
+        && accepted.kind == 'leave-game'
+        && accepted.actorSessionId != before.createdBySessionId
+        && ownsSession(worldId, accepted.actorSessionId)
+        && accepted.expectedGameRevision == before.revision
+        && accepted.expectedGameStatus == 'pending'
+        && accepted.expectedGamePhase == null
+        && accepted.notAfter >= request.time
+        && validGameUpdateBase(worldId, gameId)
+        && isActiveGameData(after)
+        && after.participantCount == before.participantCount - 1
+        && leaving.playerSessionId == accepted.actorSessionId
+        && leaving.expiresAt is timestamp
+        && leaving.purgeAt is timestamp
+        && ((participant(
+              worldId,
+              gameId,
+              accepted.actorSessionId
+            ).role == 'audience'
+            && after.rightPerformerSessionId == before.rightPerformerSessionId
+            && after.audienceCount == before.audienceCount - 1)
+          || (participant(
+              worldId,
+              gameId,
+              accepted.actorSessionId
+            ).role == 'performer'
+            && participant(
+              worldId,
+              gameId,
+              accepted.actorSessionId
+            ).performerSide == 'right'
+            && after.rightPerformerSessionId == null
+            && after.audienceCount == before.audienceCount))
+        && changed.hasOnly([
+          'revision',
+          'rightPerformerSessionId',
+          'participantCount',
+          'audienceCount',
+          'updatedAt',
+          'lastAcceptedCommandId'
+        ]);
+    }
+
+    function validPendingCreatorEnd(worldId, gameId) {
+      let before = resource.data;
+      let after = request.resource.data;
+      let accepted = gameCommand(worldId, gameId, after.lastAcceptedCommandId);
+      let changed = after.diff(before).affectedKeys();
+      return before.status == 'pending'
+        && after.status == 'pending'
+        && before.phase == null
+        && after.phase == null
+        && accepted.kind == 'leave-game'
+        && accepted.actorSessionId == before.createdBySessionId
+        && ownsSession(worldId, accepted.actorSessionId)
+        && accepted.expectedGameRevision == before.revision
+        && accepted.expectedGameStatus == 'pending'
+        && accepted.expectedGamePhase == null
+        && accepted.notAfter >= request.time
+        && validGameUpdateBase(worldId, gameId)
+        && isNearRequestTime(after.endedAt)
+        && after.returnToLobbyAt == after.endedAt
+        && after.expiresAt == after.endedAt
+        && hasExactPurgeDelay(after.expiresAt, after.purgeAt)
+        && after.endReason == 'creator-left'
+        && changed.hasOnly([
+          'revision',
+          'updatedAt',
+          'endedAt',
+          'returnToLobbyAt',
+          'expiresAt',
+          'purgeAt',
+          'endReason',
+          'lastAcceptedCommandId'
+        ]);
+    }
+
+    function preservesFrozenGame(before, after) {
+      return !after.diff(before).affectedKeys().hasAny([
+        'rightPerformerSessionId',
+        'participantCount',
+        'audienceCount',
+        'preparationStartedAt',
+        'preparationEndsAt',
+        'rosterLockedAt',
+        'matchupSnapshot'
+      ]);
+    }
+
+    function preservesFrozenIdentity(before, after) {
+      // Report publication is already the heaviest legal Rules path. Compare
+      // the immutable roster/catalog identity directly rather than diffing the
+      // entire newly embedded report and every nested asset snapshot.
+      return after.rightPerformerSessionId == before.rightPerformerSessionId
+        && after.participantCount == before.participantCount
+        && after.audienceCount == before.audienceCount
+        && after.preparationStartedAt == before.preparationStartedAt
+        && after.preparationEndsAt == before.preparationEndsAt
+        && after.rosterLockedAt == before.rosterLockedAt
+        && after.matchupSnapshot.catalogVersion
+          == before.matchupSnapshot.catalogVersion
+        && after.matchupSnapshot.leftPlayer.playerSessionId
+          == before.matchupSnapshot.leftPlayer.playerSessionId
+        && after.matchupSnapshot.rightPlayer.playerSessionId
+          == before.matchupSnapshot.rightPlayer.playerSessionId
+        && after.matchupSnapshot.leftAvatar.id
+          == before.matchupSnapshot.leftAvatar.id
+        && after.matchupSnapshot.rightAvatar.id
+          == before.matchupSnapshot.rightAvatar.id
+        && after.matchupSnapshot.stage.id == before.matchupSnapshot.stage.id
+        && after.matchupSnapshot.prompt.id == before.matchupSnapshot.prompt.id;
+    }
+
+    function validStartLoading(worldId, gameId) {
+      let before = resource.data;
+      let after = request.resource.data;
+      let accepted = gameCommand(worldId, gameId, after.lastAcceptedCommandId);
+      return before.status == 'pending'
+        && before.phase == null
+        && after.status == 'loading'
+        && after.phase == null
+        && validGameUpdateBase(worldId, gameId)
+        && transitionCommandMatches(worldId, gameId, before, after, 'start-loading')
+        && isCoordinator(worldId, before)
+        && isActiveGameData(after)
+        && before.rightPerformerSessionId is string
+        && after.rightPerformerSessionId == before.rightPerformerSessionId
+        && after.participantCount == before.participantCount
+        && after.audienceCount == before.audienceCount
+        && isNearRequestTime(after.preparationStartedAt)
+        && after.preparationEndsAt == after.preparationStartedAt + duration.value(5, 's')
+        && after.phaseStartedAt == null
+        && after.phaseEndsAt == null
+        && after.currentTurn == 'none'
+        && after.rosterLockedAt == after.preparationStartedAt
+        && after.matchupSnapshot.catalogVersion
+          == accepted.payload.matchupSnapshot.catalogVersion
+        && after.matchupSnapshot.leftPlayer.playerSessionId
+          == accepted.payload.matchupSnapshot.leftPlayer.playerSessionId
+        && after.matchupSnapshot.rightPlayer.playerSessionId
+          == accepted.payload.matchupSnapshot.rightPlayer.playerSessionId
+        && after.matchupSnapshot.leftAvatar.id
+          == accepted.payload.matchupSnapshot.leftAvatar.id
+        && after.matchupSnapshot.rightAvatar.id
+          == accepted.payload.matchupSnapshot.rightAvatar.id
+        && after.matchupSnapshot.stage.id
+          == accepted.payload.matchupSnapshot.stage.id
+        && after.matchupSnapshot.prompt.id
+          == accepted.payload.matchupSnapshot.prompt.id
+        && after.matchupSnapshot.leftPlayer.playerSessionId
+          == after.leftPerformerSessionId
+        && after.matchupSnapshot.rightPlayer.playerSessionId
+          == after.rightPerformerSessionId
+        && after.matchupSnapshot.catalogVersion == after.catalogVersion
+        && after.matchupSnapshot.leftAvatar.id
+          != after.matchupSnapshot.rightAvatar.id
+        && after.mediaPolicy.key == 'loading'
+        && after.mediaPolicy.revision == 1
+        && after.report == null;
+    }
+
+    function validPhaseDuration(phase, startedAt, endsAt) {
+      return isNearRequestTime(startedAt)
+        && endsAt is timestamp
+        && ((phase == 'reveal' && endsAt == startedAt + duration.value(8, 's'))
+          || (phase == 'snap-left' && endsAt == startedAt + duration.value(30, 's'))
+          || (phase == 'intermission' && endsAt == startedAt + duration.value(5, 's'))
+          || (phase == 'snap-right' && endsAt == startedAt + duration.value(30, 's'))
+          || (phase == 'comeback' && endsAt == startedAt + duration.value(30, 's'))
+          || (phase == 'vote' && endsAt == startedAt + duration.value(20, 's'))
+          || (phase == 'report' && endsAt == startedAt + duration.value(12, 's')));
+    }
+
+    function validTurn(phase, turn) {
+      return (phase == 'snap-left' && turn == 'left')
+        || (phase == 'snap-right' && turn == 'right')
+        || (phase == 'comeback' && turn == 'both')
+        || ((phase == 'reveal'
+            || phase == 'intermission'
+            || phase == 'vote'
+            || phase == 'report')
+          && turn == 'none');
+    }
+
+    function validBeginReveal(worldId, gameId) {
+      let before = resource.data;
+      let after = request.resource.data;
+      return before.status == 'loading'
+        && before.phase == null
+        && after.status == 'in-game'
+        && after.phase == 'reveal'
+        && validGameUpdateBase(worldId, gameId)
+        && transitionCommandMatches(worldId, gameId, before, after, 'begin-reveal')
+        && isCoordinator(worldId, before)
+        && request.time >= before.preparationEndsAt
+        && isActiveGameData(after)
+        && preservesFrozenGame(before, after)
+        && validPhaseDuration('reveal', after.phaseStartedAt, after.phaseEndsAt)
+        && after.currentTurn == 'none'
+        && validMediaPolicy(after.mediaPolicy, 'reveal')
+        && after.report == null;
+    }
+
+    function isOrderedTimedEdge(beforePhase, afterPhase) {
+      return (beforePhase == 'reveal' && afterPhase == 'snap-left')
+        || (beforePhase == 'snap-left' && afterPhase == 'intermission')
+        || (beforePhase == 'intermission' && afterPhase == 'snap-right')
+        || (beforePhase == 'snap-right' && afterPhase == 'comeback');
+    }
+
+    function validAdvanceTimedPhase(worldId, gameId) {
+      let before = resource.data;
+      let after = request.resource.data;
+      let accepted = gameCommand(worldId, gameId, after.lastAcceptedCommandId);
+      return before.status == 'in-game'
+        && after.status == 'in-game'
+        && isOrderedTimedEdge(before.phase, after.phase)
+        && accepted.payload.nextPhase == after.phase
+        && validGameUpdateBase(worldId, gameId)
+        && transitionCommandMatches(worldId, gameId, before, after, 'advance-timed-phase')
+        && isCoordinator(worldId, before)
+        && request.time >= before.phaseEndsAt
+        && isActiveGameData(after)
+        && preservesFrozenGame(before, after)
+        && validPhaseDuration(after.phase, after.phaseStartedAt, after.phaseEndsAt)
+        && validTurn(after.phase, after.currentTurn)
+        && validMediaPolicy(after.mediaPolicy, after.phase)
+        && after.report == null;
+    }
+
+    function validBeginVote(worldId, gameId) {
+      let before = resource.data;
+      let after = request.resource.data;
+      let accepted = gameCommand(worldId, gameId, after.lastAcceptedCommandId);
+      let changed = after.diff(before).affectedKeys();
+      return before.status == 'in-game'
+        && before.phase == 'comeback'
+        && after.status == 'in-game'
+        && after.phase == 'vote'
+        && before.endedAt == null
+        && after.revision == before.revision + 1
+        && after.updatedAt == request.time
+        && accepted.commandId == after.lastAcceptedCommandId
+        && accepted.commandId != before.lastAcceptedCommandId
+        && accepted.kind == 'begin-vote'
+        && accepted.actorSessionId == before.coordinatorSessionId
+        && accepted.expectedGameRevision == before.revision
+        && accepted.expectedGameStatus == 'in-game'
+        && accepted.expectedGamePhase == 'comeback'
+        && accepted.notAfter >= request.time
+        && ownsSession(worldId, before.coordinatorSessionId)
+        && isActivePlayerData(player(worldId, before.coordinatorSessionId))
+        && request.time >= before.phaseEndsAt
+        && isNearRequestTime(after.phaseStartedAt)
+        && after.phaseEndsAt == after.phaseStartedAt + duration.value(20, 's')
+        && after.currentTurn == 'none'
+        && after.votingWindowId == accepted.payload.votingWindowId
+        && hasExactFields(after.mediaPolicy, [
+          'key',
+          'revision',
+          'leftPerformer',
+          'rightPerformer',
+          'audience'
+        ])
+        && after.mediaPolicy.key == 'vote'
+        && after.mediaPolicy.revision == 1
+        && validRoleMediaPolicy(after.mediaPolicy.leftPerformer, 'publish', 'off')
+        && validRoleMediaPolicy(after.mediaPolicy.rightPerformer, 'publish', 'off')
+        && validRoleMediaPolicy(after.mediaPolicy.audience, 'publish', 'publish')
+        && changed.hasOnly([
+          'revision',
+          'phase',
+          'phaseStartedAt',
+          'phaseEndsAt',
+          'currentTurn',
+          'votingWindowId',
+          'mediaPolicy',
+          'updatedAt',
+          'lastAcceptedCommandId'
+        ]);
+    }
+
+    function validRationalScore(value) {
+      return value is map
+        && value.keys().hasOnly(['numerator', 'denominator'])
+        && value.numerator is int
+        && value.denominator is int
+        && value.numerator >= 0
+        && value.denominator >= 1
+        && value.numerator <= value.denominator;
+    }
+
+    function validReportFields(value) {
+      // Every listed field is read by the report validators below, so hasOnly
+      // plus those reads is an exact-shape check without paying twice for a
+      // redundant hasAll traversal under the 1,000-expression Rules limit.
+      return value is map && value.keys().hasOnly([
+        'schemaVersion',
+        'gameId',
+        'closedGameRevision',
+        'reportRevision',
+        'votingWindowId',
+        'leftPerformer',
+        'rightPerformer',
+        'eligibleAudienceCount',
+        'connectedAudienceCount',
+        'receivedBallotCount',
+        'sumPositionMilli',
+        'leftScore',
+        'rightScore',
+        'outcome',
+        'winnerSessionId',
+        'calculatedAt',
+        'publishedAt',
+        'coordinatorSessionId',
+        'commandId',
+        'reportEndsAt',
+        'returnToLobbyAt',
+        'expiresAt'
+      ]);
+    }
+
+    function validReportMath(value, leftId, rightId) {
+      let denominator = value.receivedBallotCount * 1000;
+      return value.eligibleAudienceCount is int
+        && value.eligibleAudienceCount >= 0
+        && value.eligibleAudienceCount <= 14
+        && value.connectedAudienceCount is int
+        && value.connectedAudienceCount >= 0
+        && value.connectedAudienceCount <= value.eligibleAudienceCount
+        && value.receivedBallotCount is int
+        && value.receivedBallotCount >= 0
+        && value.receivedBallotCount <= value.eligibleAudienceCount
+        && value.sumPositionMilli is int
+        && value.sumPositionMilli >= 0
+        && value.sumPositionMilli <= denominator
+        && (
+          (value.receivedBallotCount == 0
+            && value.sumPositionMilli == 0
+            && value.leftScore == null
+            && value.rightScore == null
+            && value.outcome == 'no-contest'
+            && value.winnerSessionId == null)
+          || (value.receivedBallotCount > 0
+            && value.leftScore.numerator == denominator - value.sumPositionMilli
+            && value.leftScore.denominator == denominator
+            && value.rightScore.numerator == value.sumPositionMilli
+            && value.rightScore.denominator == denominator
+            && ((value.sumPositionMilli * 2 < denominator
+                && value.outcome == 'left'
+                && value.winnerSessionId == leftId)
+              || (value.sumPositionMilli * 2 > denominator
+                && value.outcome == 'right'
+                && value.winnerSessionId == rightId)
+              || (value.sumPositionMilli * 2 == denominator
+                && value.outcome == 'tie'
+                && value.winnerSessionId == null)))
+        );
+    }
+
+    function validEmbeddedReport(value, before, after, accepted) {
+      return value.schemaVersion == 1
+        && value.gameId == before.id
+        && value.closedGameRevision == before.revision
+        && value.reportRevision == after.revision
+        && value.votingWindowId == before.votingWindowId
+        && value.leftPerformer is map
+        && value.leftPerformer.keys().hasOnly(['player', 'avatar'])
+        && value.rightPerformer is map
+        && value.rightPerformer.keys().hasOnly(['player', 'avatar'])
+        && value.leftPerformer.player.playerSessionId
+          == before.leftPerformerSessionId
+        && value.leftPerformer.avatar.id == before.matchupSnapshot.leftAvatar.id
+        && value.rightPerformer.player.playerSessionId
+          == before.rightPerformerSessionId
+        && value.rightPerformer.avatar.id == before.matchupSnapshot.rightAvatar.id
+        && value.eligibleAudienceCount == accepted.payload.eligibleAudienceCount
+        && value.connectedAudienceCount == accepted.payload.connectedAudienceCount
+        && value.eligibleAudienceCount == before.audienceCount
+        && validReportMath(
+          value,
+          before.leftPerformerSessionId,
+          before.rightPerformerSessionId
+        )
+        && value.calculatedAt is timestamp
+        && isNearRequestTime(value.publishedAt)
+        && value.publishedAt >= value.calculatedAt
+        && value.coordinatorSessionId == before.coordinatorSessionId
+        && value.commandId == accepted.commandId
+        && value.reportEndsAt == value.publishedAt + duration.value(12, 's')
+        && value.returnToLobbyAt == value.reportEndsAt
+        && value.expiresAt == value.returnToLobbyAt
+        && after.phaseEndsAt == value.reportEndsAt;
+    }
+
+    function validCloseReport(value, before, after, accepted) {
+      let denominator = value.receivedBallotCount * 1000;
+      return value is map
+        && value.keys().hasOnly([
+          'schemaVersion',
+          'gameId',
+          'closedGameRevision',
+          'reportRevision',
+          'votingWindowId',
+          'leftPerformer',
+          'rightPerformer',
+          'eligibleAudienceCount',
+          'connectedAudienceCount',
+          'receivedBallotCount',
+          'sumPositionMilli',
+          'leftScore',
+          'rightScore',
+          'outcome',
+          'winnerSessionId',
+          'calculatedAt',
+          'publishedAt',
+          'coordinatorSessionId',
+          'commandId',
+          'reportEndsAt',
+          'returnToLobbyAt',
+          'expiresAt'
+        ])
+        && value.schemaVersion == 1
+        && value.gameId == before.id
+        && value.closedGameRevision == before.revision
+        && value.reportRevision == after.revision
+        && value.votingWindowId == before.votingWindowId
+        && value.eligibleAudienceCount == before.audienceCount
+        && value.eligibleAudienceCount == accepted.payload.eligibleAudienceCount
+        && value.connectedAudienceCount == accepted.payload.connectedAudienceCount
+        && value.connectedAudienceCount <= value.eligibleAudienceCount
+        && value.receivedBallotCount is int
+        && value.receivedBallotCount >= 0
+        && value.receivedBallotCount <= value.eligibleAudienceCount
+        && value.sumPositionMilli is int
+        && value.sumPositionMilli >= 0
+        && value.sumPositionMilli <= denominator
+        && ((value.receivedBallotCount == 0
+            && value.sumPositionMilli == 0
+            && value.leftScore == null
+            && value.rightScore == null
+            && value.outcome == 'no-contest'
+            && value.winnerSessionId == null)
+          || (value.receivedBallotCount > 0
+            && value.leftScore.numerator == denominator - value.sumPositionMilli
+            && value.leftScore.denominator == denominator
+            && value.rightScore.numerator == value.sumPositionMilli
+            && value.rightScore.denominator == denominator
+            && ((value.sumPositionMilli * 2 < denominator
+                && value.outcome == 'left'
+                && value.winnerSessionId == before.leftPerformerSessionId)
+              || (value.sumPositionMilli * 2 > denominator
+                && value.outcome == 'right'
+                && value.winnerSessionId == before.rightPerformerSessionId)
+              || (value.sumPositionMilli * 2 == denominator
+                && value.outcome == 'tie'
+                && value.winnerSessionId == null))))
+        && value.leftPerformer.player.playerSessionId
+          == before.leftPerformerSessionId
+        && value.rightPerformer.player.playerSessionId
+          == before.rightPerformerSessionId
+        && value.calculatedAt is timestamp
+        && isNearRequestTime(value.publishedAt)
+        && value.publishedAt >= value.calculatedAt
+        && value.coordinatorSessionId == before.coordinatorSessionId
+        && value.commandId == accepted.commandId
+        && value.reportEndsAt == value.publishedAt + duration.value(12, 's')
+        && value.returnToLobbyAt == value.reportEndsAt
+        && value.expiresAt == value.returnToLobbyAt
+        && after.phaseEndsAt == value.reportEndsAt;
+    }
+
+    function validCloseReportBudget(value, before, after, accepted) {
+      return validReportFields(value)
+        && value.schemaVersion == 1
+        && value.gameId == before.id
+        && value.closedGameRevision == before.revision
+        && value.reportRevision == after.revision
+        && value.votingWindowId == before.votingWindowId
+        && value.eligibleAudienceCount == before.audienceCount
+        && value.eligibleAudienceCount
+          == accepted.payload.eligibleAudienceCount
+        && value.connectedAudienceCount
+          == accepted.payload.connectedAudienceCount
+        && validReportMath(
+          value,
+          before.leftPerformerSessionId,
+          before.rightPerformerSessionId
+        )
+        && value.coordinatorSessionId == before.coordinatorSessionId
+        && value.commandId == accepted.commandId
+        && value.calculatedAt is timestamp
+        && isNearRequestTime(value.publishedAt)
+        && value.publishedAt >= value.calculatedAt
+        && value.reportEndsAt == value.publishedAt + duration.value(12, 's')
+        && value.returnToLobbyAt == value.reportEndsAt
+        && value.expiresAt == value.returnToLobbyAt
+        && after.phaseEndsAt == value.reportEndsAt;
+    }
+
+    function validCloseVote(worldId, gameId) {
+      let before = resource.data;
+      let after = request.resource.data;
+      let accepted = gameCommand(worldId, gameId, after.lastAcceptedCommandId);
+      return before.status == 'in-game'
+        && before.phase == 'vote'
+        && after.status == 'in-game'
+        && after.phase == 'report'
+        && validGameUpdateBase(worldId, gameId)
+        && transitionCommandMatches(
+          worldId,
+          gameId,
+          before,
+          after,
+          'close-vote-and-publish-report'
+        )
+        && isCoordinator(worldId, before)
+        && request.time >= before.phaseEndsAt
+        && isActiveGameData(after)
+        && preservesFrozenIdentity(before, after)
+        && after.phaseStartedAt == after.report.publishedAt
+        && after.currentTurn == 'none'
+        && validMediaPolicy(after.mediaPolicy, 'report')
+        && validCloseReportBudget(after.report, before, after, accepted);
+    }
+
+    function validCloseVoteBudget(worldId, gameId) {
+      let before = resource.data;
+      let after = request.resource.data;
+      let accepted = gameCommand(
+        worldId,
+        gameId,
+        after.lastAcceptedCommandId
+      );
+      return before.status == 'in-game'
+        && before.phase == 'vote'
+        && isActiveGameData(before)
+        && after.status == 'in-game'
+        && after.phase == 'report'
+        && after.id == before.id
+        && after.worldId == before.worldId
+        && after.schemaVersion == before.schemaVersion
+        && after.revision == before.revision + 1
+        && after.createdBySessionId == before.createdBySessionId
+        && after.coordinatorSessionId == before.coordinatorSessionId
+        && after.leftPerformerSessionId == before.leftPerformerSessionId
+        && after.rightPerformerSessionId == before.rightPerformerSessionId
+        && after.participantCount == before.participantCount
+        && after.audienceCount == before.audienceCount
+        && after.catalogVersion == before.catalogVersion
+        && after.createdAt == before.createdAt
+        && after.updatedAt == request.time
+        && after.endedAt == null
+        && after.returnToLobbyAt == null
+        && after.expiresAt == null
+        && after.purgeAt == null
+        && after.endReason == null
+        && after.preparationStartedAt == before.preparationStartedAt
+        && after.preparationEndsAt == before.preparationEndsAt
+        && after.rosterLockedAt == before.rosterLockedAt
+        && after.matchupSnapshot.leftPlayer.playerSessionId
+          == before.leftPerformerSessionId
+        && after.matchupSnapshot.rightPlayer.playerSessionId
+          == before.rightPerformerSessionId
+        && after.currentTurn == 'none'
+        && !after.keys().hasAny(['votingWindowId'])
+        && accepted.commandId == after.lastAcceptedCommandId
+        && accepted.kind == 'close-vote-and-publish-report'
+        && accepted.actorSessionId == before.coordinatorSessionId
+        && accepted.expectedGameRevision == before.revision
+        && accepted.expectedGameStatus == 'in-game'
+        && accepted.expectedGamePhase == 'vote'
+        && accepted.payload.votingWindowId == before.votingWindowId
+        && accepted.notAfter >= request.time
+        && ownsSession(worldId, before.coordinatorSessionId)
+        && isActivePlayerData(player(worldId, before.coordinatorSessionId))
+        && request.time >= before.phaseEndsAt
+        && after.phaseStartedAt == after.report.publishedAt
+        && after.mediaPolicy.key == 'report'
+        && after.mediaPolicy.revision == 1
+        && validCloseReportBudget(after.report, before, after, accepted);
+    }
+
+    function abortCommandMatches(worldId, gameId, before, after) {
+      let accepted = gameCommand(worldId, gameId, after.lastAcceptedCommandId);
+      let target = participant(
+        worldId,
+        gameId,
+        accepted.payload.participantSessionId
+      );
+      return accepted.kind == 'abort-game'
+        && accepted.commandId == after.lastAcceptedCommandId
+        && accepted.expectedGameRevision == before.revision
+        && accepted.expectedGameStatus == before.status
+        && accepted.expectedGamePhase == before.phase
+        && accepted.notAfter >= request.time
+        && isActiveParticipant(worldId, gameId, accepted.actorSessionId)
+        && ((accepted.payload.reason == 'disconnect-grace-expired'
+            && target.disconnectGraceEndsAt is timestamp
+            && target.disconnectGraceEndsAt <= request.time
+            && isUuid(accepted.payload.votingWindowId))
+          || (accepted.payload.reason == 'loading-failed'
+            && accepted.actorSessionId == before.coordinatorSessionId
+            && accepted.payload.votingWindowId == null));
+    }
+
+    function validAbortReport(value, before, after, accepted) {
+      return validReportFields(value)
+        && value.schemaVersion == 1
+        && value.gameId == before.id
+        && value.closedGameRevision == before.revision
+        && value.reportRevision == after.revision
+        && value.votingWindowId == accepted.payload.votingWindowId
+        && (before.phase != 'vote'
+          || value.votingWindowId == before.votingWindowId)
+        && value.leftPerformer is map
+        && value.leftPerformer.keys().hasOnly(['player', 'avatar'])
+        && value.rightPerformer is map
+        && value.rightPerformer.keys().hasOnly(['player', 'avatar'])
+        && value.leftPerformer.player.playerSessionId
+          == before.leftPerformerSessionId
+        && value.leftPerformer.avatar.id == before.matchupSnapshot.leftAvatar.id
+        && value.rightPerformer.player.playerSessionId
+          == before.rightPerformerSessionId
+        && value.rightPerformer.avatar.id == before.matchupSnapshot.rightAvatar.id
+        && value.eligibleAudienceCount == before.audienceCount
+        && value.connectedAudienceCount == 0
+        && value.receivedBallotCount == 0
+        && value.sumPositionMilli == 0
+        && value.leftScore == null
+        && value.rightScore == null
+        && value.outcome == 'no-contest'
+        && value.winnerSessionId == null
+        && value.calculatedAt is timestamp
+        && isNearRequestTime(value.publishedAt)
+        && value.publishedAt >= value.calculatedAt
+        && value.coordinatorSessionId == before.coordinatorSessionId
+        && value.commandId == accepted.commandId
+        && value.reportEndsAt == value.publishedAt + duration.value(12, 's')
+        && value.returnToLobbyAt == value.reportEndsAt
+        && value.expiresAt == value.returnToLobbyAt
+        && after.phaseEndsAt == value.reportEndsAt;
+    }
+
+    function validDisconnectAbort(worldId, gameId) {
+      let before = resource.data;
+      let after = request.resource.data;
+      let accepted = gameCommand(worldId, gameId, after.lastAcceptedCommandId);
+      return before.status == 'in-game'
+        && before.phase != 'report'
+        && after.status == 'in-game'
+        && after.phase == 'report'
+        && validGameUpdateBase(worldId, gameId)
+        && abortCommandMatches(worldId, gameId, before, after)
+        && accepted.payload.reason == 'disconnect-grace-expired'
+        && isActiveGameData(after)
+        && preservesFrozenIdentity(before, after)
+        && validPhaseDuration('report', after.phaseStartedAt, after.phaseEndsAt)
+        && after.currentTurn == 'none'
+        && validMediaPolicy(after.mediaPolicy, 'report')
+        && validAbortReport(after.report, before, after, accepted);
+    }
+
+    function validLoadingFailureEnd(worldId, gameId) {
+      let before = resource.data;
+      let after = request.resource.data;
+      let accepted = gameCommand(worldId, gameId, after.lastAcceptedCommandId);
+      let changed = after.diff(before).affectedKeys();
+      return before.status == 'loading'
+        && after.status == 'loading'
+        && before.phase == null
+        && after.phase == null
+        && validGameUpdateBase(worldId, gameId)
+        && abortCommandMatches(worldId, gameId, before, after)
+        && accepted.payload.reason == 'loading-failed'
+        && isNearRequestTime(after.endedAt)
+        && after.returnToLobbyAt == after.endedAt
+        && after.expiresAt == after.endedAt
+        && hasExactPurgeDelay(after.expiresAt, after.purgeAt)
+        && after.endReason == 'loading-failed'
+        && changed.hasOnly([
+          'revision',
+          'updatedAt',
+          'endedAt',
+          'returnToLobbyAt',
+          'expiresAt',
+          'purgeAt',
+          'endReason',
+          'lastAcceptedCommandId'
+        ]);
+    }
+
+    function validReturnToLobby(worldId, gameId) {
+      let before = resource.data;
+      let after = request.resource.data;
+      let accepted = gameCommand(worldId, gameId, after.lastAcceptedCommandId);
+      let changed = after.diff(before).affectedKeys();
+      return before.status == 'in-game'
+        && before.phase == 'report'
+        && after.status == 'in-game'
+        && after.phase == 'report'
+        && validGameUpdateBase(worldId, gameId)
+        && accepted.kind == 'return-to-lobby'
+        && accepted.expectedGameRevision == before.revision
+        && accepted.expectedGameStatus == 'in-game'
+        && accepted.expectedGamePhase == 'report'
+        && accepted.notAfter >= request.time
+        && isActiveParticipant(worldId, gameId, accepted.actorSessionId)
+        && request.time >= before.phaseEndsAt
+        && isNearRequestTime(after.endedAt)
+        && after.returnToLobbyAt == after.endedAt
+        && after.expiresAt == after.endedAt
+        && hasExactPurgeDelay(after.expiresAt, after.purgeAt)
+        && (after.endReason == 'completed'
+          || after.endReason == 'participant-disconnected')
+        && changed.hasOnly([
+          'revision',
+          'updatedAt',
+          'endedAt',
+          'returnToLobbyAt',
+          'expiresAt',
+          'purgeAt',
+          'endReason',
+          'lastAcceptedCommandId'
+        ]);
+    }
+
+    function validParticipantVoteFreeze(worldId, gameId, playerSessionId) {
+      let before = resource.data;
+      let after = request.resource.data;
+      let current = gameAfter(worldId, gameId);
+      let changed = after.diff(before).affectedKeys();
+      return validParticipantValue(after, playerSessionId)
+        && before.role == 'audience'
+        && after.role == before.role
+        && after.performerSide == null
+        && current.status == 'in-game'
+        && current.phase == 'vote'
+        && isCoordinator(worldId, current)
+        && gameCommand(worldId, gameId, current.lastAcceptedCommandId).kind == 'begin-vote'
+        && after.voteEligible == true
+        && after.votingWindowId == current.votingWindowId
+        && after.schemaVersion == before.schemaVersion
+        && after.playerSessionId == before.playerSessionId
+        && after.displayNameSnapshot == before.displayNameSnapshot
+        && after.joinedAt == before.joinedAt
+        && after.readyAt == before.readyAt
+        && after.rosterRevision == before.rosterRevision
+        && after.mediaConsent == before.mediaConsent
+        && after.mediaReadiness == before.mediaReadiness
+        && after.disconnectedAt == before.disconnectedAt
+        && after.disconnectGraceEndsAt == before.disconnectGraceEndsAt
+        && after.expiresAt == null
+        && after.purgeAt == null
+        && changed.hasOnly(['voteEligible', 'votingWindowId']);
+    }
+
+    function validVoteFields(data) {
+      return hasExactFields(data, [
+        'schemaVersion',
+        'playerSessionId',
+        'gameId',
+        'votingWindowId',
+        'expectedGameRevision',
+        'expectedPhase',
+        'positionMilli',
+        'commandId',
+        'submittedAt',
+        'updatedAt',
+        'expiresAt',
+        'purgeAt'
+      ]);
+    }
+
+    function validVoteWindow(worldId, gameId, playerSessionId, data) {
+      let current = game(worldId, gameId);
+      let membership = participant(worldId, gameId, playerSessionId);
+      let accepted = gameCommand(worldId, gameId, data.commandId);
+      return ownsSession(worldId, playerSessionId)
+        && isActivePlayerData(player(worldId, playerSessionId))
+        && isActiveGameData(current)
+        && current.status == 'in-game'
+        && current.phase == 'vote'
+        && current.phaseEndsAt > request.time
+        && data.votingWindowId == current.votingWindowId
+        && data.expectedGameRevision == current.revision
+        && data.expectedPhase == 'vote'
+        && membership.role == 'audience'
+        && membership.voteEligible == true
+        && membership.votingWindowId == current.votingWindowId
+        && membership.expiresAt == null
+        && accepted.kind == 'submit-ballot'
+        && accepted.actorSessionId == playerSessionId
+        && accepted.expectedGameRevision == current.revision
+        && accepted.expectedGamePhase == 'vote'
+        && accepted.payload.votingWindowId == current.votingWindowId
+        && accepted.payload.positionMilli == data.positionMilli
+        && accepted.notAfter >= request.time;
+    }
+
+    function validVoteCreate(worldId, gameId, playerSessionId) {
+      let data = request.resource.data;
+      return validVoteFields(data)
+        && data.schemaVersion == 1
+        && data.playerSessionId == playerSessionId
+        && data.gameId == gameId
+        && data.positionMilli is int
+        && data.positionMilli >= 0
+        && data.positionMilli <= 1000
+        && data.submittedAt == request.time
+        && data.updatedAt == request.time
+        && data.expiresAt == null
+        && data.purgeAt == null
+        && validVoteWindow(worldId, gameId, playerSessionId, data);
+    }
+
+    function validVoteUpdate(worldId, gameId, playerSessionId) {
+      let before = resource.data;
+      let after = request.resource.data;
+      let changed = after.diff(before).affectedKeys();
+      return validVoteFields(after)
+        && validVoteWindow(worldId, gameId, playerSessionId, after)
+        && after.schemaVersion == before.schemaVersion
+        && after.playerSessionId == before.playerSessionId
+        && after.gameId == before.gameId
+        && after.votingWindowId == before.votingWindowId
+        && after.expectedGameRevision == before.expectedGameRevision
+        && after.expectedPhase == before.expectedPhase
+        && after.positionMilli is int
+        && after.positionMilli >= 0
+        && after.positionMilli <= 1000
+        && after.commandId != before.commandId
+        && after.submittedAt == before.submittedAt
+        && after.updatedAt == request.time
+        && after.expiresAt == null
+        && after.purgeAt == null
+        && changed.hasOnly(['positionMilli', 'commandId', 'updatedAt']);
+    }
+
+    function validVoteExpiryUpdate(worldId, gameId, playerSessionId) {
+      let before = resource.data;
+      let after = request.resource.data;
+      let ended = gameAfter(worldId, gameId);
+      let accepted = gameCommandAfter(
+        worldId,
+        gameId,
+        ended.lastAcceptedCommandId
+      );
+      let changed = after.diff(before).affectedKeys();
+      return validVoteFields(after)
+        && before.expiresAt == null
+        && before.purgeAt == null
+        && after.playerSessionId == playerSessionId
+        && after.gameId == gameId
+        && ended.endedAt is timestamp
+        && ((accepted.kind == 'return-to-lobby'
+            && ended.status == 'in-game'
+            && ended.phase == 'report')
+          || (accepted.kind == 'leave-game'
+            && accepted.actorSessionId == ended.createdBySessionId
+            && ended.endReason == 'creator-left')
+          || (accepted.kind == 'abort-game'
+            && accepted.payload.reason == 'loading-failed'
+            && ended.endReason == 'loading-failed'))
+        && ownsSession(worldId, accepted.actorSessionId)
+        && after.expiresAt == ended.expiresAt
+        && after.purgeAt == ended.purgeAt
+        && changed.hasOnly(['expiresAt', 'purgeAt']);
+    }
+
+    function validReceiptBase(data, commandId, accepted) {
+      return data.schemaVersion == 1
+        && data.commandId == commandId
+        && data.commandId == accepted.commandId
+        && data.actorSessionId == accepted.actorSessionId
+        && data.targetType == accepted.targetType
+        && data.targetId == accepted.targetId
+        && data.commandKind == accepted.kind
+        && data.payloadHash == accepted.payloadHash
+        && data.expiresAt == accepted.expiresAt
+        && data.purgeAt == accepted.purgeAt
+        && hasExactPurgeDelay(data.expiresAt, data.purgeAt);
+    }
+
+    function validAcceptedReceipt(data, commandId, accepted) {
+      return hasExactFields(data, [
+          'schemaVersion',
+          'commandId',
+          'actorSessionId',
+          'targetType',
+          'targetId',
+          'commandKind',
+          'payloadHash',
+          'acceptedRevision',
+          'expiresAt',
+          'purgeAt',
+          'outcome',
+          'acceptedAt'
+        ])
+        && validReceiptBase(data, commandId, accepted)
+        && data.outcome == 'accepted'
+        && (data.acceptedRevision == null || data.acceptedRevision is int)
+        && data.acceptedAt == request.time;
+    }
+
+    function isRejectionCode(value) {
+      return value == 'expired-command'
+        || value == 'expired-session'
+        || value == 'expired-game'
+        || value == 'stale-revision'
+        || value == 'wrong-status'
+        || value == 'wrong-phase'
+        || value == 'wrong-role'
+        || value == 'roster-locked'
+        || value == 'capacity-reached'
+        || value == 'audience-consent-required'
+        || value == 'vote-ineligible'
+        || value == 'wrong-voting-window'
+        || value == 'invalid-payload'
+        || value == 'conflict';
+    }
+
+    function validRejectedReceipt(data, commandId, accepted) {
+      return hasExactFields(data, [
+          'schemaVersion',
+          'commandId',
+          'actorSessionId',
+          'targetType',
+          'targetId',
+          'commandKind',
+          'payloadHash',
+          'acceptedRevision',
+          'expiresAt',
+          'purgeAt',
+          'outcome',
+          'code',
+          'message',
+          'observedGameRevision',
+          'observedGameStatus',
+          'observedGamePhase',
+          'rejectedAt'
+        ])
+        && validReceiptBase(data, commandId, accepted)
+        && data.outcome == 'rejected'
+        && data.acceptedRevision == null
+        && isRejectionCode(data.code)
+        && data.message is string
+        && data.message.size() >= 1
+        && data.message.size() <= 280
+        && (data.observedGameRevision == null || data.observedGameRevision is int)
+        && (data.observedGameStatus == null
+          || data.observedGameStatus == 'pending'
+          || data.observedGameStatus == 'loading'
+          || data.observedGameStatus == 'in-game')
+        && ((data.observedGameStatus == 'in-game')
+          == (data.observedGamePhase != null))
+        && data.rejectedAt == request.time;
+    }
+
+    function validSessionReceiptCreate(worldId, playerSessionId, commandId) {
+      let data = request.resource.data;
+      let accepted = sessionCommandAfter(worldId, playerSessionId, commandId);
+      return ownsSessionAfter(worldId, playerSessionId)
+        && accepted.actorSessionId == playerSessionId
+        && accepted.targetType == 'session'
+        && (validAcceptedReceipt(data, commandId, accepted)
+          || validRejectedReceipt(data, commandId, accepted));
+    }
+
+    function mayProcessGameCommand(worldId, gameId, accepted) {
+      let current = gameAfter(worldId, gameId);
+      return (accepted.kind == 'return-to-lobby'
+          && ownsSession(worldId, accepted.actorSessionId)
+          && current.lastAcceptedCommandId == accepted.commandId)
+        || (accepted.kind == 'create-game'
+          && ownsSession(worldId, accepted.actorSessionId)
+          && current.lastAcceptedCommandId == accepted.commandId)
+        || ((accepted.kind == 'set-ready'
+            || accepted.kind == 'mark-disconnected'
+            || accepted.kind == 'resume-participant'
+            || accepted.kind == 'leave-game')
+          && ownsSession(worldId, accepted.actorSessionId))
+        || (accepted.kind == 'submit-ballot'
+          && ownsSession(worldId, accepted.actorSessionId)
+          && voteAfter(worldId, gameId, accepted.actorSessionId).commandId == accepted.commandId)
+        || (isCoordinator(worldId, game(worldId, gameId))
+          && ownsSession(worldId, game(worldId, gameId).coordinatorSessionId));
+    }
+
+    function validGameReceiptCreate(worldId, gameId, commandId) {
+      let data = request.resource.data;
+      let accepted = gameCommandAfter(worldId, gameId, commandId);
+      return accepted.gameId == gameId
+        && accepted.targetType == 'game'
+        && mayProcessGameCommand(worldId, gameId, accepted)
+        && (validAcceptedReceipt(data, commandId, accepted)
+          || validRejectedReceipt(data, commandId, accepted));
+    }
+
+    // Immutable deployment sentinel. Deployment tooling seeds it out of band;
+    // browsers may prove connectivity only by reading the exact document.
+    match /connectionChecks/web {
+      allow get: if true;
+      allow list, create, update, delete: if false;
+    }
+
+    match /worlds/{worldId} {
+      allow get: if isAnonymousAuth() && worldId == 'main';
+      allow list, create, update, delete: if false;
+
+      match /sessionBindings/{playerSessionId} {
+        allow get: if isAnonymousAuth()
+          && resource.data.authUid == request.auth.uid
+          && resource.data.playerSessionId == playerSessionId;
+        allow list: if false;
+        allow create: if validBindingCreate(worldId, playerSessionId);
+        allow update, delete: if false;
+
+        match /commands/{commandId} {
+          allow get: if ownsSession(worldId, playerSessionId);
+          allow list: if false;
+          allow create: if validSessionCommandCreate(
+            worldId,
+            playerSessionId,
+            commandId
+          );
+          allow update, delete: if false;
+        }
+
+        match /receipts/{commandId} {
+          allow get: if ownsSession(worldId, playerSessionId);
+          allow list: if false;
+          allow create: if validSessionReceiptCreate(
+            worldId,
+            playerSessionId,
+            commandId
+          );
+          allow update, delete: if false;
+        }
+
+        match /{bindingChild=**} {
+          allow read, write: if false;
+        }
+      }
+
+      match /players/{playerSessionId} {
+        allow get: if isAnonymousAuth();
+        allow list: if false;
+        allow create: if validPlayerCreate(worldId, playerSessionId);
+        allow update: if (request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'displayName',
+            'updatedAt',
+            'lastSeenAt',
+            'leaseExpiresAt',
+            'mediaReadiness'
+          ])
+            && validPlayerHeartbeat(worldId, playerSessionId))
+          || (request.resource.data.currentGameId is string
+            && validPlayerMembershipUpdate(worldId, playerSessionId))
+          || (resource.data.currentGameId is string
+            && request.resource.data.currentGameId == null
+            && ((gameAfter(
+                  worldId,
+                  resource.data.currentGameId
+                ).endedAt is timestamp
+                && validPlayerReturnUpdate(worldId, playerSessionId))
+              || (gameAfter(
+                  worldId,
+                  resource.data.currentGameId
+                ).endedAt == null
+                && validPlayerLeaveUpdate(worldId, playerSessionId))))
+          || validPlayerAbandon(worldId, playerSessionId);
+        allow delete: if false;
+      }
+
+      match /avatars/{avatarId} {
+        allow get: if isAnonymousAuth();
+        allow list: if isAnonymousAuth() && request.query.limit <= 20;
+        allow create, update, delete: if false;
+      }
+
+      match /stages/{stageId} {
+        allow get: if isAnonymousAuth();
+        allow list: if isAnonymousAuth() && request.query.limit <= 20;
+        allow create, update, delete: if false;
+      }
+
+      match /prompts/{promptId} {
+        allow get: if isAnonymousAuth();
+        allow list: if isAnonymousAuth() && request.query.limit <= 20;
+        allow create, update, delete: if false;
+      }
+
+      match /games/{gameId} {
+        allow get: if isAnonymousAuth();
+        allow list: if isAnonymousAuth()
+          && resource.data.status == 'pending'
+          && resource.data.endedAt == null
+          && request.query.limit <= 20;
+        allow create: if validPendingGameCreate(worldId, gameId);
+        allow update: if
+          (resource.data.status == 'pending'
+            && request.resource.data.status == 'pending'
+            && ((request.resource.data.endedAt is timestamp
+                && validPendingCreatorEnd(worldId, gameId))
+              || (request.resource.data.participantCount
+                  < resource.data.participantCount
+                && validPendingLeaveUpdate(worldId, gameId))
+              || (request.resource.data.participantCount
+                  > resource.data.participantCount
+                && validPendingRosterUpdate(worldId, gameId))))
+          || (resource.data.status == 'pending'
+            && request.resource.data.status == 'loading'
+            && validStartLoading(worldId, gameId))
+          || (resource.data.status == 'loading'
+            && request.resource.data.status == 'in-game'
+            && request.resource.data.phase == 'reveal'
+            && validBeginReveal(worldId, gameId))
+          || (resource.data.status == 'in-game'
+            && request.resource.data.status == 'in-game'
+            && resource.data.phase != 'comeback'
+            && resource.data.phase != 'vote'
+            && resource.data.phase != 'report'
+            && validAdvanceTimedPhase(worldId, gameId))
+          || (resource.data.status == 'in-game'
+            && resource.data.phase == 'comeback'
+            && request.resource.data.phase == 'vote'
+            && validBeginVote(worldId, gameId))
+          || (resource.data.status == 'in-game'
+            && resource.data.phase == 'vote'
+            && request.resource.data.phase == 'report'
+            && validCloseVoteBudget(worldId, gameId))
+          || (resource.data.status == 'in-game'
+            && resource.data.phase != 'report'
+            && request.resource.data.phase == 'report'
+            && validDisconnectAbort(worldId, gameId))
+          || (resource.data.status == 'loading'
+            && request.resource.data.status == 'loading'
+            && validLoadingFailureEnd(worldId, gameId))
+          || (resource.data.status == 'in-game'
+            && resource.data.phase == 'report'
+            && request.resource.data.phase == 'report'
+            && validReturnToLobby(worldId, gameId));
+        allow delete: if false;
+
+        match /participants/{playerSessionId} {
+          allow get: if isAnonymousAuth();
+          allow list: if isAnonymousAuth() && request.query.limit <= 16;
+          allow create: if validParticipantCreate(
+            worldId,
+            gameId,
+            playerSessionId
+          );
+          allow update: if (request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'readyAt',
+              'mediaConsent',
+              'mediaReadiness'
+            ])
+              && validParticipantOwnerUpdate(
+                worldId,
+                gameId,
+                playerSessionId
+              ))
+            || (request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'disconnectedAt',
+                'disconnectGraceEndsAt'
+              ])
+              && validParticipantDisconnectUpdate(
+                worldId,
+                gameId,
+                playerSessionId
+              ))
+            || (request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'voteEligible',
+                'votingWindowId'
+              ])
+              && validParticipantVoteFreeze(
+                worldId,
+                gameId,
+                playerSessionId
+              ))
+            || (request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'expiresAt',
+                'purgeAt'
+              ])
+              && ((gameAfter(worldId, gameId).endedAt is timestamp
+                  && validParticipantExpiryUpdate(
+                    worldId,
+                    gameId,
+                    playerSessionId
+                  ))
+                || (gameAfter(worldId, gameId).endedAt == null
+                  && validParticipantLeaveExpiry(
+                    worldId,
+                    gameId,
+                    playerSessionId
+                  ))));
+          allow delete: if false;
+        }
+
+        match /commands/{commandId} {
+          allow get: if ownsSession(worldId, resource.data.actorSessionId)
+            || isCoordinator(worldId, game(worldId, gameId));
+          allow list: if isCoordinator(worldId, game(worldId, gameId))
+            && request.query.limit <= 50;
+          allow create: if validGameCommandCreate(worldId, gameId, commandId);
+          allow update, delete: if false;
+        }
+
+        match /receipts/{commandId} {
+          allow get: if ownsSession(worldId, resource.data.actorSessionId)
+            || ownsSession(
+              worldId,
+              gameCommand(worldId, gameId, commandId).actorSessionId
+            )
+            || isCoordinator(worldId, game(worldId, gameId));
+          allow list: if false;
+          allow create: if validGameReceiptCreate(worldId, gameId, commandId);
+          allow update, delete: if false;
+        }
+
+        match /votes/{playerSessionId} {
+          allow get: if ownsSession(worldId, playerSessionId)
+            || isCoordinator(worldId, game(worldId, gameId));
+          allow list: if isCoordinator(worldId, game(worldId, gameId))
+            && request.query.limit <= 14;
+          allow create: if validVoteCreate(worldId, gameId, playerSessionId);
+          allow update: if (request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'positionMilli',
+              'commandId',
+              'updatedAt'
+            ])
+              && validVoteUpdate(worldId, gameId, playerSessionId))
+            || (request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'expiresAt',
+                'purgeAt'
+              ])
+              && validVoteExpiryUpdate(worldId, gameId, playerSessionId));
+          allow delete: if false;
+        }
+
+        match /{gameChild=**} {
+          allow read, write: if false;
+        }
+      }
+
+      match /{worldChild=**} {
+        allow read, write: if false;
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

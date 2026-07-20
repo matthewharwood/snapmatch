@@ -25,6 +25,7 @@
     "@tanstack/react-router": "^1.168.0",
     "@tanstack/react-start": "^1.167.0",
     "animejs": "^4.0.0",
+    "firebase": "^12.16.0",
     "idb": "^8.0.0",
     "jotai": "^2.19.0",
     "pixi.js": "^8.18.1",

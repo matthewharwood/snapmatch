@@ -1,8 +1,8 @@
 # Ownership Matrix — snapmatch skill system
 
-Authoritative contract for the snapmatch skill collection. Every later prompt that builds a `SKILL.md` must read and obey this file. CLAUDE.md owns the Four Pillars and stack pins; skills do not restate Pillar text — they reference Pillars by name only.
+Authoritative contract for the snapmatch skill collection. Every later prompt that builds a `SKILL.md` must read and obey this file. The repository agent guide owns the Four Pillars and stack pins; skills do not restate Pillar text — they reference Pillars by name only.
 
-The collection uses **narrow** skills for focused technologies and **broad** router skills with topic sub-skills for larger surfaces. Final inventory is **35 skills** (34 tech-bound + 1 cross-cutting authoring policy: `micro-utilities`).
+The collection uses **narrow** skills for focused technologies and **broad** router skills with topic sub-skills for larger surfaces. Final inventory is **36 skills** (35 tech-bound + 1 cross-cutting authoring policy: `micro-utilities`).
 
 ---
 
@@ -11,14 +11,14 @@ The collection uses **narrow** skills for focused technologies and **broad** rou
 | name | type | parent | owned surface (one sentence) | primary trigger keywords |
 |---|---|---|---|---|
 | zod | narrow | — | Zod 4 schema authoring, `z.infer`, `z.object`, error formatting, codecs/transforms, JSON schema export, and the `defineComponent(schema, fn)` dev-only parse helper. | zod, z.object, z.infer, schema, parse, safeParse, zod 4, transform, refine, ZodError |
-| idb | narrow | — | The `idb` library wrapper around IndexedDB: `openDB`, object stores, indexes, transactions, schema-versioned `upgrade` migrations, the `atomWithIDB` storage adapter, and the root hydration promise consumed by `use()`. | idb, IndexedDB, openDB, object store, IDBPDatabase, idb migration, upgrade callback, atomWithIDB storage, idb hydration, BroadcastChannel sync, idb migration test |
-| t3-env | narrow | — | `@t3-oss/env-core` setup with `client` + (empty) `server` slots, `VITE_*` validation at build time, the typed `env` import, and the GH-Pages-only constraint. | t3 env, t3-env, env-core, createEnv, VITE_, env validation, env.ts, runtimeEnv, clientPrefix |
-| jotai | narrow | — | Jotai atom authoring, hooks (`useAtom`, `useAtomValue`, `useSetAtom`), derived atoms, atom families, store/Provider, and the `atomWithIDB` factory that mirrors writes to IDB and listens on a BroadcastChannel. | jotai, atom, useAtom, useAtomValue, useSetAtom, atomWithIDB, atom family, jotai store, jotai Provider, derived atom |
+| idb | narrow | — | The `idb` wrapper around IndexedDB for device-local seed state and the implemented application-owned durable Firestore replica, exact command outbox, checkpoints, recovery, retirement-intent barrier, and cross-tab invalidation. | idb, IndexedDB, openDB, object store, IDBPDatabase, idb migration, upgrade callback, atomWithIDB storage, idb hydration, BroadcastChannel sync, idb migration test |
+| t3-env | narrow | — | `@t3-oss/env-core` setup with `client` + (empty) `server` slots, build-time validation of public `VITE_*` values including Firebase Web config, and the typed `env` import for static deployments. | t3 env, t3-env, env-core, createEnv, VITE_, env validation, env.ts, runtimeEnv, clientPrefix, firebase web config |
+| jotai | narrow | — | Jotai atom authoring and hooks for IDB-local generated state and the implemented reactive/optimistic projection published after durable IDB commits; it is not durable or remote authority. | jotai, atom, useAtom, useAtomValue, useSetAtom, atomWithIDB, atom family, jotai store, jotai Provider, derived atom |
 | biome | narrow | — | Biome 2.x config, formatter + linter for `.ts`/`.tsx`/`.js`/`.json`, `biome ci` gate behavior, watch-mode integration with `bun run dev`, and the rule that Biome **does not** touch CSS. | biome, biome.json, biome ci, biome lint, biome format, biome watch, biome rule |
 | stylelint | narrow | — | Stylelint config with the Tailwind plugin for `.css`, `--max-warnings 0`, CLI watcher (the source of truth, not the IDE), and the rule that Stylelint owns CSS exclusively. | stylelint, stylelintrc, stylelint tailwind, stylelint css, stylelint watch, stylelint plugin, max-warnings |
 | animejs | narrow | — | anime.js v4 named-import API (`createTimeline`, `createAnimatable`, `createDraggable`, `createScope`, `stagger`, `utils`), the `useAnime(ref, params, deps)` hook, and `prefers-reduced-motion` short-circuiting. | anime.js, animejs, anime v4, createTimeline, createAnimatable, createScope, createDraggable, useAnime, prefers-reduced-motion, anime utils |
 | turborepo | narrow | — | `turbo.json` task graph, `dependsOn`, cache keys, workspace topology for `apps/example-game` + `packages/*`, and orchestration of every `bun run` script. | turbo, turborepo, turbo.json, turbo task, turbo cache, dependsOn, turbo pipeline, workspace orchestration |
-| nitro | narrow | — | Nitro v3 driven internally by TanStack Start (no standalone `nitro.config.ts`); owns the GH Pages `BASE_PATH` env contract sourced from `actions/configure-pages@v5`, the post-build `cp index.html → 404.html` and `.nojekyll`, the deploy workflow's app selector, and the `dist/client/` upload path. | nitro, github_pages, BASE_PATH, baseURL, prerender, SPA fallback 404, .nojekyll, GH Pages deploy |
+| nitro | narrow | — | Nitro v3 driven internally by TanStack Start (no standalone `nitro.config.ts`); owns the static `dist/client/` artifact consumed canonically by Firebase Hosting, plus the optional GitHub Pages `BASE_PATH`, `404.html`, and `.nojekyll` compatibility path. | nitro, firebase hosting, firebase.json, github_pages, BASE_PATH, baseURL, prerender, SPA fallback 404, .nojekyll, GH Pages deploy |
 | node | narrow | — | Node 25 install via `.nvmrc` only (the single source of truth — no `.tool-versions`, no `volta` block in package.json), and the rule that Node is **only** for tooling — never a runtime target. Routes questions about asdf/Volta to the "we don't use these" callout. | node 25, node version, .nvmrc, .tool-versions, volta, asdf, node tooling, node toolchain |
 | ts | narrow | — | TypeScript 7 strict config, `tsconfig` bases in `packages/tsconfig`, `tsgo --noEmit` gate behavior, and the "no hand-written type when a Zod schema exists" rule. | typescript 7, ts strict, tsconfig, tsgo --noEmit, ts compiler, isolatedDeclarations, ts project references |
 | tailwind | narrow | — | Tailwind v4 install via Vite plugin, `@theme` design tokens, `@import "tailwindcss"`, and the single shared Vite config consumed by the app and Storybook. | tailwind, tailwind v4, tailwindcss, @theme, @import "tailwindcss", tailwind vite plugin, design tokens |
@@ -31,11 +31,11 @@ The collection uses **narrow** skills for focused technologies and **broad** rou
 | react-compiler-rules | sub | react | React Compiler purity rules: no `useMemo`/`useCallback`/`React.memo`, the side-channel rule for anime.js, and how to keep render functions pure. | react compiler, useMemo, useCallback, React.memo, manual memoization, render purity, side channel, compiler audit |
 | react-19-primitives | sub | react | React 19 primitives encouraged by the stack: `use(promise)`, `useTransition`, `useDeferredValue`, `useOptimistic`, `useActionState`, `useFormStatus`, and `<Suspense>` boundaries. | use(promise), useTransition, useDeferredValue, useOptimistic, useActionState, useFormStatus, Suspense, react 19 hook |
 | tanstack | router | — | Entry point that routes TanStack questions to the SPA-prerender sub-skill, the routing sub-skill, or the PWA-deep-links sub-skill. | tanstack, tanstack start, tanstack router overview, which tanstack skill |
-| tanstack-start-spa-prerender | sub | tanstack | TanStack Start in **SPA mode with full prerender**, integration with Nitro's `github_pages` preset, no server functions, no server loaders, prerender-the-shell strategy. | tanstack start spa, tanstack prerender, ssr false, spa mode, prerender route, server functions disabled, server loaders disabled |
+| tanstack-start-spa-prerender | sub | tanstack | TanStack Start in **SPA mode with full prerender**, producing the static shell served canonically by Firebase Hosting (with GitHub Pages remaining optional), with no server functions or server loaders. | tanstack start spa, tanstack prerender, ssr false, spa mode, prerender route, server functions disabled, server loaders disabled |
 | tanstack-router-routing | sub | tanstack | File-based routing in `app/routes/`, route trees, route params, search params, link/navigate APIs, and Zod-validated route params (deferring to the zod skill for schema authoring). | tanstack router, file-based routing, createRoute, route param, search params, useNavigate, Link, route tree |
 | tanstack-router-pwa-deep-links | sub | tanstack | TanStack Router's interaction with the Workbox NavigationRoute: navigation fallback points at the prerendered shell, deep-link offline resolution from cache, no server round-trip. | spa fallback, navigation fallback, deep link offline, NavigationRoute, router pwa, offline route resolution |
 | tanstack-router-preload | sub | tanstack | TanStack Router's `defaultPreload: "intent"` policy: modulepreload of route JS chunks + loader execution on `touchstart`/hover, additive to (and distinct from) the Workbox SW precache. | defaultPreload, modulepreload, intent preload, viewport preload, link preload, tanstack router preload, route preload |
-| tanstack-devtools | sub | tanstack | TanStack DevTools dev-only host (`@tanstack/react-devtools`) + Router plugin (`@tanstack/react-router-devtools`) + Vite plugin (`@tanstack/devtools-vite`) for browser-element → editor source linking. Lazy + `import.meta.env.DEV` gate keeps the production bundle free of devtool symbols. | TanStackDevtools, TanStackRouterDevtoolsPanel, devtools-vite, tanstack devtools, click to source, browser to editor, router devtools, dev panel |
+| tanstack-devtools | sub | tanstack | TanStack DevTools dev-only, opt-in host (`@tanstack/react-devtools`) + Router plugin (`@tanstack/react-router-devtools`) + Vite plugin (`@tanstack/devtools-vite`) for browser-element → editor source linking. Lazy + `import.meta.env.DEV` + `VITE_ENABLE_TANSTACK_DEVTOOLS=true` gates keep default dev loads production-like and the production bundle free of devtool symbols. | TanStackDevtools, TanStackRouterDevtoolsPanel, devtools-vite, tanstack devtools, click to source, browser to editor, router devtools, dev panel |
 | storybook | router | — | Entry point that routes Storybook questions to the config sub-skill, the stories-authoring sub-skill, or the play-functions sub-skill; enforces the Storybook-first Pillar at the routing level. | storybook, storybook overview, which storybook skill, storybook-first |
 | storybook-config | sub | storybook | Storybook 10 with the Vite builder, **shared Vite + Tailwind + alias config from a single source** (never forked), `main.ts`/`preview.ts`, addons. | storybook config, storybook vite builder, storybook main.ts, storybook preview.ts, shared vite config, storybook addon |
 | storybook-stories | sub | storybook | Authoring `*.stories.tsx` co-located with the component, CSF 3 `Meta`/`StoryObj`, args/argTypes, and the rule "no component without a story". | story, stories.tsx, CSF 3, Meta, StoryObj, args, argTypes, story file, co-located story |
@@ -80,15 +80,26 @@ Resolution rule: **producer owns the API surface; consumer owns the integration 
 - Defers to owner: zod
 - Rationale: The router exposes the `validateSearch` / param-parser hook; the actual schema is authored per zod's rules. The routing sub-skill shows the integration shape and links to zod for schema authoring.
 
-### IDB ↔ Jotai (source-of-truth contract, hydration suspense, BroadcastChannel sync)
+### Firestore → Zod → IDB ↔ Jotai (implemented shared-state choreography)
 - Owner: idb
 - Defers to owner: jotai
-- Rationale: The IDB-first Pillar is enforced by the idb skill: idb owns the root `idbHydrationPromise`, the `use(idbHydrationPromise)` Suspense pattern, debounced write-through (~150ms), and the `BroadcastChannel` re-hydration broadcast. Jotai consumes that promise via its `atomWithIDB` factory and links back to idb for the hydration contract.
+- Rationale: Generated device state is IDB-local, with idb owning hydration, persistence, migrations,
+  and cross-tab invalidation while Jotai projects it. Shared state uses Firestore authority → Zod
+  boundary parse → revision-aware IDB replica/outbox commit → Jotai projection. Local commands commit
+  atomically to IDB before optimistic Jotai publication and Firestore delivery; exact acknowledgement
+  or rejection reconciles through IDB. IDB also owns version-5 durable retirement intents,
+  compare-and-delete repair, pre-publication retiring-identity suppression, and cleanup-only
+  RecoveryRecords. Production domain traffic remains disabled separately.
+- Coverage note: The repository implements the Firestore client, Security Rules, reconciliation, and
+  outbox delivery, but this catalog does not assign that whole cross-cutting boundary to one
+  executable skill. `zod`, `idb`, `jotai`, `t3-env`, `nitro`, and `five-phase-pass` own their
+  respective surfaces. None may imply that production domain traffic, App Check, or a trusted
+  reducer is live.
 
 ### Biome ↔ Stylelint (file-extension boundary)
 - Owner per extension: biome owns `.ts`/`.tsx`/`.js`/`.json`; stylelint owns `.css`.
 - Defers to owner: biome explicitly **does not** enable its CSS linter and points at stylelint; stylelint **does not** touch JS/TS and points at biome.
-- Rationale: CLAUDE.md hard-codes the split. The biome skill must include a "Do not enable Biome's CSS linter" warning; the stylelint skill must include a "Stylelint does not lint JS/TS" warning.
+- Rationale: The repository agent guide hard-codes the split. The biome skill must include a "Do not enable Biome's CSS linter" warning; the stylelint skill must include a "Stylelint does not lint JS/TS" warning.
 
 ### Storybook ↔ Playwright (story tests run in Playwright)
 - Owner: playwright-story-tests
@@ -105,10 +116,10 @@ Resolution rule: **producer owns the API surface; consumer owns the integration 
 - Defers to owner: tailwind
 - Rationale: storybook-config explicitly imports the same Vite/Tailwind/alias config the app uses; tailwind owns the Vite plugin and `@theme` setup. Forking the Tailwind config in Storybook is a bug — storybook-config calls this out and links to tailwind for the canonical config.
 
-### TanStack ↔ Nitro (SPA + prerender + static `github_pages` preset)
+### TanStack ↔ Nitro (SPA + prerender + static-host artifact)
 - Owner: tanstack-start-spa-prerender
 - Defers to owner: nitro
-- Rationale: TanStack Start configures Nitro under the hood. The SPA+prerender sub-skill owns the **app-level decision** ("SPA mode, full prerender, no server functions"); nitro owns the **preset wiring** (`preset: "github_pages"`, `prerender.routes`, `baseURL`). The tanstack sub-skill links to nitro for preset details.
+- Rationale: TanStack Start configures Nitro under the hood. The SPA+prerender sub-skill owns the **app-level decision** ("SPA mode, full prerender, no server functions"); nitro owns the build artifact and static-host wiring. Firebase Hosting is canonical and serves `dist/client/` with an SPA rewrite; the `github_pages` preset, repository `BASE_PATH`, `404.html`, and `.nojekyll` path remain optional compatibility behavior.
 
 ### TanStack ↔ React (router vs framework boundary)
 - Owner per surface: tanstack-router-routing owns routing APIs; react-19-primitives owns React-level concurrency and `<Suspense>` boundaries used inside route components.
@@ -138,7 +149,7 @@ Resolution rule: **producer owns the API surface; consumer owns the integration 
 ### Bun-test ↔ Playwright (unit vs E2E partition)
 - Owner per role: bun-test owns "no DOM, no browser → bun test"; playwright-app-tests / playwright-story-tests own anything that needs a real browser or real IndexedDB.
 - Defers to owner: bun-test states the partition rule and links to the relevant playwright sub-skill for browser-tier tests; playwright-conventions states the inverse and links to bun-test for fast unit-testable logic.
-- Rationale: CLAUDE.md is explicit — `bun test` for pure functions, schema edge cases, atom reducers, IDB migration logic, parsers, derived selectors; Playwright for everything else. Both layers run in `bun run check`.
+- Rationale: The repository agent guide is explicit — `bun test` for pure functions, schema edge cases, atom reducers, IDB migration logic, parsers, derived selectors; Playwright for everything else. Both layers run in `bun run check`.
 
 ### Additional overlaps surfaced by research
 
@@ -251,6 +262,9 @@ Alphabetical. Each keyword maps to **exactly one** skill. No collisions.
 | `env-core` | t3-env |
 | `env.ts` | t3-env |
 | `file-based routing` | tanstack-router-routing |
+| `firebase hosting` | nitro |
+| `firebase web config` | t3-env |
+| `firebase.json` | nitro |
 | `fresh idb fixture` | playwright-conventions |
 | `getByRole` | playwright-conventions |
 | `github_pages preset` | nitro |
@@ -430,9 +444,9 @@ Alphabetical. Each keyword maps to **exactly one** skill. No collisions.
 
 Each wave is gated by green `bun run check` of every prior wave's output. No skill in a later wave references a skill that has not yet shipped.
 
-### Wave 1 — Toolchain & language (11 skills)
-**Skills:** bun (router), bun-runtime, bun-test, bun-package-manager, turborepo, biome, stylelint, ts, node, nitro, micro-utilities
-**Count:** 11
+### Wave 1 — Toolchain & language (12 skills)
+**Skills:** bun (router), bun-runtime, bun-test, bun-package-manager, turborepo, biome, stylelint, eslint-plugin-sonarjs, ts, node, nitro, micro-utilities
+**Count:** 12
 **Pillar mapping:**
 - **Pillar 4 (CLI-gate-first, zero-warning)** is enforced primarily by this wave: biome, stylelint, ts, bun-test, and turborepo together implement `bun run check` (the Playwright link comes in Wave 4).
 - node + nitro provide the runtime/build floor SPA-prerender will need.
@@ -444,9 +458,14 @@ Each wave is gated by green `bun run check` of every prior wave's output. No ski
 **Count:** 4
 **Pillar mapping:**
 - **Pillar 2 (Zod-first types)** is enforced by zod (producer) and t3-env (consumer of zod for env vars).
-- **Pillar 3 (IDB-first state)** is enforced by idb (producer of the hydration contract and `BroadcastChannel` sync) and jotai (consumer that mirrors writes to IDB via `atomWithIDB`).
+- **Pillar 3 (Remote-first, locally resilient)** is represented by local IDB seed state plus the
+  implemented Firestore → Zod → IDB replica/outbox → Jotai shared-state path.
 
-**Rationale:** Schemas are the source of truth for every later type; state is the second source of truth (IDB) plus its in-memory cache (Jotai). Both must exist before any UI can declare props or persist progress. Order within the wave: zod first (other three import `z`), then t3-env (consumes zod), then idb (depends on zod for record validation), then jotai (depends on idb for the hydration promise).
+**Rationale:** Schemas define every boundary shape. IDB owns generated local seed state and the
+application's durable shared replica/outbox; Jotai projects both in memory. Firestore-authoritative
+snapshots and commands are validated with Zod and committed to IDB before Jotai updates;
+acknowledgements/rejections reconcile in the reverse direction. Order within the wave remains zod,
+t3-env, idb, then jotai. Production enablement is a separate rollout decision.
 
 ### Wave 3 — UI core & framework (11 skills)
 **Skills:** react (router), react-compiler-rules, react-19-primitives, tailwind, animejs, tanstack (router), tanstack-start-spa-prerender, tanstack-router-routing, tanstack-router-pwa-deep-links, tanstack-router-preload, tanstack-devtools
@@ -463,16 +482,17 @@ Each wave is gated by green `bun run check` of every prior wave's output. No ski
 **Pillar mapping:**
 - **Pillar 1 (Storybook-first)** is enforced by storybook-stories (every component needs a co-located story) and at the routing level by storybook (the router skill repeats "no component without a story" once).
 - **Pillar 4 (CLI-gate-first)** is completed here: the Playwright sub-skills add the final two stages (`playwright test` story + app) of `bun run check`.
-- The PWA deep-link contract from CLAUDE.md is verified end-to-end by playwright-pwa-offline.
+- The PWA deep-link contract from the repository agent guide is verified end-to-end by playwright-pwa-offline.
 
 **Rationale:** Stories test the components built in Wave 3; Playwright tests both stories (Wave 4 storybook surface) and full app routes (Wave 3 tanstack surface). Lands last because every other wave must already be green for these tests to be writable. The **ASK-FIRST** rule for Playwright tests is owned by playwright (router) and detailed in playwright-conventions.
 
-**Wave totals:** 11 + 4 + 11 + 9 = **35 skills** (matches Section 1 inventory exactly; no skill orphaned, no skill double-assigned).
+**Wave totals:** 12 + 4 + 11 + 9 = **36 skills** (matches Section 1 inventory exactly; no skill orphaned, no skill double-assigned).
 
 **Pillar coverage check:**
 - Pillar 1 (Storybook-first) → storybook, storybook-stories, storybook-play-functions, storybook-config, playwright-story-tests
 - Pillar 2 (Zod-first types) → zod, t3-env, idb, jotai, ts, tanstack-router-routing
-- Pillar 3 (IDB-first state) → idb, jotai
+- Pillar 3 (Remote-first, locally resilient) → zod, idb, jotai (implemented choreography;
+  production domain sync disabled)
 - Pillar 4 (CLI-gate-first, zero-warning) → biome, stylelint, ts, bun-test, turborepo, playwright-story-tests, playwright-app-tests, playwright-pwa-offline
 - Every Pillar has ≥1 enforcing skill. ✓
 
@@ -497,11 +517,18 @@ What the latest version of each tech requires the SKILL.md to reflect. These are
 - TypeScript: `IDBPDatabase<MySchema>` where `MySchema extends DBSchema` gives type-safe `.get`/`.put`.
 - Migrations: switch on `oldVersion` inside `upgrade`; never assume linear hops.
 - `BroadcastChannel` is a browser primitive (not part of `idb`); the skill must own the multi-tab re-hydration pattern explicitly.
-- **snapmatch rule:** the root `idbHydrationPromise` resolves once; `atomWithIDB` reads sync after that.
+- **Current snapmatch rule:** generated sample progress/settings are IDB-local; the root `idbHydrationPromise` resolves once and `atomWithIDB` reads synchronously after that.
+- **Shared-state rule:** after Zod validation, IDB is the application-owned durable Firestore replica
+  plus pending-command outbox. Firestore SDK persistence stays memory-only so it cannot create a
+  competing durable cache. An IDB commit precedes every Jotai publication. IDB version 5 retains the
+  version-4 compound-key migration and adds a reload-safe retirement-intent barrier. Hydration
+  suppresses retiring identity evidence before Jotai; retained RecoveryRecords are cleanup-only and
+  never enter it.
 
 ### t3-env (`@t3-oss/env-core` latest)
 - `createEnv({ clientPrefix, client, server, runtimeEnv, emptyStringAsUndefined })`.
-- Build-time validation only on GH Pages; `server` slot stays empty `{}` so a future move off GH Pages is a config change, not a refactor.
+- Build-time validation applies to the static app independently of host. Public Firebase Web configuration is validated as `VITE_*`; Firebase Hosting is canonical and GitHub Pages remains an optional static mirror.
+- The `server` slot stays empty `{}` because Snapmatch has no application server runtime; Admin credentials and other secrets must never enter browser env.
 - `runtimeEnv: import.meta.env` for Vite consumers; explicit object literal to keep tree-shaking honest.
 - Zod 4 compatible; pass `z` instances directly.
 
@@ -510,6 +537,9 @@ What the latest version of each tech requires the SKILL.md to reflect. These are
 - Async atoms integrate with React 19 `<Suspense>` and `use(promise)` natively — no extra `loadable` wrap required.
 - `atomWithStorage` accepts a custom storage adapter; `atomWithIDB` is built on top of this contract.
 - BroadcastChannel cross-tab sync is application code, not a Jotai feature — owned by the idb skill.
+- **Current boundary:** Jotai projects IDB-local seed state and is the reactive/optimistic projection
+  for shared state. Firestore is authoritative, and reconciliation commits through IDB before Jotai
+  reflects remote acknowledgements or rejections.
 
 ### biome (Biome 2.x)
 - `biome.json` v2 schema; `biome migrate` upgrades from 1.x.
@@ -536,8 +566,8 @@ What the latest version of each tech requires the SKILL.md to reflect. These are
 - `outputs` arrays must be exhaustive or the cache is invalidated.
 
 ### nitro (Nitro v3)
-- `defineNitroConfig({ preset: "github_pages", baseURL: "/snapmatch/", prerender: { routes: [...] } })`.
-- The `github_pages` preset writes `404.html` as the SPA fallback automatically.
+- The canonical static artifact is `dist/client/`; Firebase Hosting serves it at `BASE_PATH=/` with a catch-all rewrite to `/index.html`.
+- GitHub Pages remains optional: `defineNitroConfig({ preset: "github_pages", baseURL: "/snapmatch/", prerender: { routes: [...] } })`, plus the Pages-specific `404.html` and `.nojekyll` compatibility files.
 - v3 prerender uses the new crawl algorithm; pass explicit route arrays for islands the crawler can't reach.
 - Static-only output; no `serverHandlers`, no `nitroApp` runtime in this project.
 
@@ -577,7 +607,7 @@ What the latest version of each tech requires the SKILL.md to reflect. These are
 - `@tanstack/react-start` with Vite plugin; `ssr: false` configured to mean "no runtime SSR" while still allowing build-time prerender.
 - File-based routing in `app/routes/`; `createFileRoute` per file.
 - `validateSearch` and route-param parsers accept Zod schemas directly.
-- Nitro is the build engine; configure `preset: "github_pages"` and `prerender.routes` to enumerate every route.
+- Nitro is the build engine; prerender every route into `dist/client/`. Firebase Hosting is canonical; configure the `github_pages` preset and repository `baseURL` only when publishing the optional Pages mirror.
 - No server functions, no server loaders, no `createServerFn` — would silently introduce a server dep on a static target.
 
 ### storybook (Storybook 10 with Vite builder)
@@ -585,7 +615,7 @@ What the latest version of each tech requires the SKILL.md to reflect. These are
 - Shared Vite config: import the app's Vite config and spread it into Storybook's `viteFinal`. Tailwind v4 is automatically picked up because it's a Vite plugin.
 - CSF 3: `Meta<typeof Component>` + `StoryObj<typeof meta>`.
 - Play functions use `@storybook/test` (`userEvent`, `expect`, `within`).
-- Storybook test runner is **not** used here — Playwright drives stories directly per Pillar 1 + the testing rule in CLAUDE.md.
+- Storybook test runner is **not** used here — Playwright drives stories directly per Pillar 1 + the testing rule in the repository agent guide.
 
 ### playwright (Playwright latest)
 - Fixtures via `test.extend`; per-test isolation; parallel workers.
