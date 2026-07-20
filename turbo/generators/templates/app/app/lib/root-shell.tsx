@@ -1,8 +1,9 @@
 import { HeadContent, Outlet, Scripts } from "@tanstack/react-router";
 import { Provider } from "jotai";
 import { lazy, type ReactNode, Suspense, use } from "react";
-
+import { appStore } from "~/state/atoms";
 import { idbHydrationPromise } from "~/state/hydration";
+import { usePostHydrationRuntime } from "~/state/remote/remote-sync-host";
 
 // The `<html>` shell + Pillar 3 hydration boundary, extracted out of
 // __root.tsx so that the route file only exports its `Route` config.
@@ -37,7 +38,8 @@ const TANSTACK_DEVTOOLS_CONFIG = { position: "bottom-right" } as const;
 function HydrateThenRender({ children }: { children: ReactNode }): ReactNode {
   // Pillar 3 — exactly one root <Suspense> + use(idbHydrationPromise).
   // After this resolves, every atomWithIDB reads its initial value synchronously.
-  use(idbHydrationPromise);
+  const hydratedState = use(idbHydrationPromise);
+  usePostHydrationRuntime(hydratedState);
   return <>{children}</>;
 }
 
@@ -55,7 +57,7 @@ export function RootShell(): ReactNode {
         <HeadContent />
       </head>
       <body>
-        <Provider>
+        <Provider store={appStore}>
           <Suspense fallback={null}>
             <HydrateThenRender>
               <Outlet />

@@ -23,7 +23,12 @@ The canonical lifecycle wrapper is **`usePixiApp(canvasRef, setup, deps)`** in `
 
 - **Pillar 1 (Storybook-first)** — every Pixi-wrapping component ships with a sibling `*.stories.tsx` and a Playwright story spec.
 - **Pillar 2 (Zod-first types)** — Pixi-wrapping component props are still `z.object` schemas wrapped by `defineComponent`. Pixi-internal types (`Texture`, `Container`, etc.) are runtime-only and don't need Zod validation.
-- **Pillar 3 (remote-first, locally resilient state)** — Pixi `DisplayObject`s never own durable data and Pixi code never calls Firestore or IDB. Today the generated progress/settings sample is IDB-local and reaches Pixi as Jotai-derived values through React-managed refs. Once the owning sync issues land, authoritative Firestore snapshots are Zod-validated and revision-reconciled into the IDB replica/outbox before Jotai updates those refs; local commands travel back through Jotai and the state boundary. Do not claim the sync layer, Auth, or App Check is implemented yet.
+- **Pillar 3 (remote-first, locally resilient state)** — Pixi `DisplayObject`s never own durable data
+  and Pixi code never calls Firestore or IDB. Generated progress/settings remain IDB-local. Shared
+  state is implemented as Firestore snapshot → Zod → IDB replica → Jotai; local commands return
+  through the durable IDB outbox and exact receipt reconciliation. Pixi receives only React-managed
+  refs derived from Jotai. Browser-session Anonymous Auth is implemented, production domain sync is
+  disabled, and App Check is not implemented.
 - **Pillar 4 (CLI-gate-first)** — Pixi component story specs run in the Playwright `storybook` project under headless Chromium. WebGL via SwiftShader is reliable; the default `preference: "webgl"` in `usePixiApp` keeps tests deterministic.
 
 Seed example: `apps/example-game/app/components/pixi-canvas-demo/` (and the same in the generator template) — a rotating square that demonstrates Ticker registration, reduced-motion short-circuit, and the canvas-ref-as-Pixi-canvas pattern.

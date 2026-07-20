@@ -23,7 +23,8 @@ The future offline-deep-link contract: install the emitted service worker, throt
 - `tanstack-router-pwa-deep-links` — for *what the contract is*: the navigation fallback points at the prerendered shell, the router resolves the URL client-side. This sub-skill verifies; that one defines.
 - `tanstack-start-spa-prerender` — for the prerendered shell that the SW caches.
 - `nitro` — for the `dist/client` static output Firebase Hosting serves and its SPA fallback.
-- `idb` — for today's local progress/settings seed and the future durable replica/outbox. Jotai projects reconciled IDB state; the service worker never owns domain data.
+- `idb` — for local progress/settings and the implemented durable shared replica/outbox. Jotai
+  projects reconciled IDB state; the service worker never owns domain data.
 - `playwright-app-tests` — for the online sibling tests (route workflows that don't toggle offline).
 
 ## Snapmatch stack rules
@@ -175,7 +176,10 @@ test("hard reload while offline still resolves the deep URL", async ({ page, con
   await expect(page.getByRole("heading", { name: /level 1/i })).toBeVisible();
 });
 ```
-After Workbox and remote reconciliation land, reload-while-offline becomes the iPad-asleep-overnight scenario from AGENTS.md. Passing the current IDB-only reference example would not by itself prove queued Firestore commands converge after reconnection.
+Remote reconciliation is implemented, but Workbox and its owner-approved browser coverage are not.
+Once they land, reload-while-offline becomes the iPad-asleep-overnight scenario from AGENTS.md.
+Passing the current IDB-only reference example would not by itself prove queued Firestore commands
+converge after reconnection.
 
 ### Run the workflow
 ```bash
@@ -189,7 +193,9 @@ bun run test:e2e -- --project=app-offline sample-deep   # filename filter
 - **Don't toggle offline before the SW is installed** — the first visit must go online so Workbox can precache the shell. Test the SW lifecycle, then go offline.
 - **Don't use ONLY `context.setOffline(true)`** — pair it with a `page.route('**/*', ...)` backstop so leaks fail loud, not silent.
 - **Don't pick a route the prerender DID emit** — that's a weaker test (the SW might fall back to the per-route HTML, not exercise the navigation fallback). Pick a deep route the SW must answer with the shell.
-- **Don't precache per-route data** — see `tanstack-router-pwa-deep-links` and `idb`. The SW handles assets; application code owns today's local seed and the future IDB replica/outbox, while Firestore remains the shared source of truth.
+- **Don't precache per-route data** — see `tanstack-router-pwa-deep-links` and `idb`. The SW handles
+  assets; application code owns local seed state and the implemented IDB replica/outbox, while
+  Firestore remains the shared source of truth.
 - **Don't put IDB reads inside the SW** — the SW context can't see the app's atoms. Application code reads IDB.
 - **Don't unskip the shell test before the production build emits a service worker.** The current skip documents an unimplemented capability. After the feature lands, remove the skip and fix any Workbox/routing regression instead of disabling the active contract.
 - **Don't insert `page.waitForTimeout(...)` to "wait for the SW"** — use `waitForFunction` against `navigator.serviceWorker.getRegistration()`.

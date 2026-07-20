@@ -1,6 +1,6 @@
 ---
 name: bun-runtime
-description: Bun 1.3.13 runtime APIs for tooling and scripts in snapmatch — Bun.serve, Bun.file, Bun.$, bunx — with the rule that browser code is bundled by Vite, never executed directly by Bun. Triggers on: bun runtime, Bun.serve, Bun.file, Bun.$, bun shell, bunx, bun script.
+description: "Bun 1.3.13 runtime APIs for tooling and scripts in snapmatch — Bun.serve, Bun.file, Bun.$, bunx — with the rule that browser code is bundled by Vite, never executed directly by Bun. Triggers on: bun runtime, Bun.serve, Bun.file, Bun.$, bun shell, bunx, bun script."
 license: MIT
 ---
 
@@ -22,7 +22,7 @@ Bun runtime APIs (`Bun.serve`, `Bun.file`, `Bun.$`, FFI), runtime flags, and the
 
 ## Snapmatch stack rules
 - Pillar 4 (CLI-gate-first) means: any script you write to support `bun run check` must exit non-zero on any warning, mirroring the gate's contract.
-- The runtime is **tooling-only**. The player loads the app from GitHub Pages — there is no Bun on the server because there is no server.
+- The runtime is **tooling-only**. Firebase Hosting serves static browser assets; there is no Bun on an application server because Snapmatch has no application server.
 - Use `Bun.$` over `child_process.spawn` for cross-platform shell snippets (Bun escapes interpolation safely; Node's `exec` does not).
 
 ## Patterns
@@ -70,7 +70,7 @@ Use only for Playwright fixtures or local dev tooling. The snapmatch app itself 
 - **Don't run app code through `bun run apps/example-game/...`** — Vite builds the SPA; Bun's runtime never executes React in this stack.
 - **Don't use `node:child_process` for shell commands** — `Bun.$` is cross-platform and escape-safe.
 - **Don't reach for `dotenv`/`nodemon`/`tsx`** — Bun loads `.env*` automatically and runs `.ts` natively.
-- **Don't write a long-lived `Bun.serve` for production** — the deploy target is GitHub Pages (static); a server contradicts that.
+- **Don't write a long-lived `Bun.serve` for production** — the canonical deploy target is static Firebase Hosting; a Bun application server contradicts that.
 
 ## Triggers on
 bun runtime, Bun.serve, Bun.file, Bun.$, bun shell, bunx, bun script

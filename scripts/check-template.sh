@@ -22,3 +22,7 @@ if [[ ! -d apps/web/node_modules ]]; then
 fi
 ln -s ../web/node_modules "$DEST/node_modules"
 bun x tsgo --noEmit -p "$DEST/tsconfig.json"
+(
+  cd "$DEST"
+  bun test app/
+)

@@ -9,9 +9,17 @@ the active app; `turbo/generators/templates/app` is the reusable app source. Pro
 Firebase Hosting deployment, with a browser-only Firebase/Firestore boundary and no application
 server runtime.
 
-The current Firebase bootstrap proves connectivity only through the immutable
-`connectionChecks/web` sentinel. It does not yet synchronize player, world, game, round, vote, or
-report state. Keep that distinction explicit until the remote-state Linear issues are implemented.
+The repository implements the ephemeral World/PlayerSession/Game protocol, Security Rules,
+application-owned replica/outbox, named-session lifecycle, exact-receipt reconciliation, and
+browser-only synchronization boundary. The isolated Rules suite passes 33 of 33 cases; the live Web
+SDK emulator suite passes its full three-principal flow with 1 test, 0 failures, and 278 assertions.
+Production runs with
+`VITE_FIREBASE_DOMAIN_SYNC_ENABLED=false`; only Hosting and the immutable `connectionChecks/web`
+sentinel read are live. Domain Rules/indexes and traffic remain undeployed until the rollout
+checkpoint is approved.
+
+`STATE_ARCHITECTURE.md` is the durable protocol decision and `WIREFRAMES.md` maps that protocol to
+the reviewed low-fi lobby-to-report screen contract; it does not prove shipped UI.
 
 ## Linear MCP
 
@@ -62,20 +70,56 @@ types. Parse boundary input and durable state before use.
 
 Firestore is the source of truth for committed shared game state. IDB is the application-owned
 durable replica and pending-command outbox; Jotai is the reactive and optimistic in-memory
-projection. The intended choreography is:
+projection. The implemented choreography is:
 
 1. Remote snapshot → Zod boundary parse → revision-aware reconciliation → atomic IDB commit → Jotai.
-2. Local command → Zod parse → optimistic Jotai projection → atomic IDB outbox write → Firestore.
-3. Remote acknowledgement/rejection → reconcile by command ID and revision → IDB → Jotai.
+2. Local command → Zod parse → atomic IDB outbox/projection-checkpoint commit → optimistic Jotai
+   publication → Firestore.
+3. Server-confirmed receipt/snapshot → exact command/revision reconciliation → atomic IDB commit →
+   Jotai and post-commit replica BroadcastChannel invalidation.
 
 Firestore must use `memoryLocalCache()` so it does not create a second durable IndexedDB cache.
-Ephemeral focus, hover, connection labels, and animation state may use React state. Persistent or
-shared state must not bypass the Firestore/IDB/Jotai choreography once its owning issues land.
+The current IDB database is version 5. Version 4 introduced compound `[namespaceKey, recordKey]`
+physical keys for replica and tombstone stores so the same canonical Firestore path can coexist in
+the active lobby and Game lanes without aliasing; version 5 adds the durable retirement-intent
+barrier. The v3-to-v4 upgrade validates every legacy row before rekeying it and preserves malformed
+rows as typed quarantine evidence. Every durable wrapper must use the exact namespace derived from
+Auth UID, World, PlayerSession, and Game-or-lobby identity. Committed replicas and tombstones must
+also bind their entity ID, parsed value, and canonical Firestore document path; mismatched aliases
+are invalid durable state. Hydration and runtime repairs compare the observed row again inside the
+repair transaction, so a newer cross-tab replacement is never deleted; only rows actually moved to
+quarantine enter published hydration issues. Runtime quarantine retains the canonical namespace that
+owns the invalid row.
 
-Current exception: the generated sample progress/settings implementation is still local IDB seed
-code, and the only live remote operation is the connection sentinel. Do not claim full remote-first
-state is implemented until Auth, Rules, domain collections, outbox, listeners, and conflict tests
-exist.
+Ephemeral focus, hover, connection labels, and animation state may use React state. Persistent or
+shared state must not bypass the Firestore/IDB/Jotai choreography. Firestore listener snapshots with
+`hasPendingWrites` or `fromCache` are provisional and never acknowledge an outbox entry; only an
+exact immutable receipt does. Device settings and the generated sample progress record remain
+IDB-local and must never be uploaded as a player profile or match history.
+
+The replica BroadcastChannel carries only post-commit invalidation metadata. The separate
+session-claim channel carries bounded probe/ownership/release metadata for duplicate-tab detection;
+neither channel publishes trusted domain state.
+
+Root hydration unions version-5 retirement intents with any pre-commit sessionStorage
+`retirement-pending` marker and suppresses every owned pointer, domain row, quarantine row, and
+hydration issue before Jotai publication. For invalid rows it recovers ownership from compound
+physical keys, checkpoint keys, or the pointer's tab-claim hash, so corruption cannot make a
+retiring identity render. This local fail-closed filter runs even when domain synchronization is
+disabled. After that filter, restore only the newest validated ActiveSessionPointer. Keep the lobby
+session lane active and start a Game lane only while the confirmed PlayerSession has a
+currentGameId. Confirmed membership and return snapshots own lobby/Game pointer transitions.
+Session commands must enter the durable outbox before network send or optimistic publication;
+pointer changes must commit to IDB before publication or lane transition. A stale local pointer
+never recreates remote membership.
+
+Create-game and join commands use a bounded, projection-free prospective Game egress lane while the
+confirmed PlayerSession still belongs to the lobby. That lane may send only its durable
+establishment outbox; it never publishes the unconfirmed Game namespace to Jotai. A confirmed
+membership snapshot performs the serialized handoff to the normal Game lane. The active coordinator
+drains immutable Game commands from server-confirmed query snapshots in rolling pages of 50,
+ordered by `submittedAt` and document ID. Its `QueryDocumentSnapshot` cursor is ephemeral to the live
+drain; restart replays from the oldest page, and exact immutable receipts provide idempotence.
 
 ### 4. CLI-gate-first
 
@@ -96,6 +140,34 @@ or skipped tests.
   credentials, private keys, `FIREBASE_TOKEN`, or server secrets to the browser.
 - Keep `firebase.json`, `.firebaserc`, `firestore.rules`, and `firestore.indexes.json` authoritative in
   the repository. Rules are deny-by-default; do not weaken them to make a client check pass.
+- The MVP has one World (`main`), browser-session anonymous Auth, one named PlayerSession per tab,
+  two performers, up to fourteen audience members, and no durable account or match history.
+- A valid same-tab resume preserves its principal and PlayerSession. A duplicated claim rotates the
+  newer tab to a fresh anonymous principal, PlayerSession, and claim; the older tab stays active.
+- Accepted abandon, binding expiry, or principal loss stages a durable retirement intent and
+  enumerates every namespace owned by the Auth/World/PlayerSession across all namespace stores,
+  including historical Game lanes after a lobby return. A retirement pass attempts every namespace
+  even when another attempt fails. The intent is removed only after all owned namespaces retire, so
+  reload and replacement-session bootstrap retry unfinished cleanup before acquiring a principal.
+  Retire each namespace by deleting pointers, replicas, outbox, receipts, tombstones, quarantine,
+  and prior recovery rows, then retain exactly one sanitized typed RecoveryRecord for one hour.
+  Hydration deletes expired dead letters, terminal outbox rows, receipts, tombstones, and recovery
+  records before Jotai publication; unexpired RecoveryRecords remain cleanup-only and are never
+  published. Hard teardown synchronously replaces the resumable stored claim with a strict,
+  sanitized `retirement-pending` marker, begins IDB intent staging and the stop barrier, clears the
+  rendered pointer, in-memory session, and claim ownership, and publishes `rotation-required`
+  before it awaits slow listener shutdown. The marker cannot resume a session and is removed only
+  after the version-5 intent and all owned lanes retire.
+- Private session bindings are immutable and expire after at most 24 hours; 30-second heartbeats
+  renew the public 90-second presence lease, never the binding.
+- The browser coordinator is a non-adversarial synchronizer constrained by schemas, transactions,
+  and Rules. It is not a trusted competitive arbiter; competitive stakes require a trusted reducer.
+- Persist only serializable media policy/consent/status. Never persist `MediaStream`, tracks, device
+  IDs, frames, sockets, or provider credentials in Firestore, IDB, or Jotai.
+- Logical `endedAt`/`expiresAt` state controls behavior immediately. Firestore TTL on `purgeAt` is
+  eventual cleanup and must never be used for correctness.
+- Keep production domain synchronization disabled until the owner approves the Rules/index and
+  traffic rollout. A Hosting deployment does not imply permission to deploy Firestore Rules.
 - Keep TanStack Router error and not-found boundaries wired at both the root route and router levels.
 - During prerender, error boundaries must rethrow so build-time failures cannot become static error
   pages.
@@ -115,8 +187,13 @@ bun run check
 
 When a foundational app convention changes, update the generator template and the owning skill or
 documentation in the same change. `scripts/check-template.sh` renders a disposable
-`apps/test-project` through the real Turbo generator, then lints and typechecks it; that directory is
-ignored and must never be committed.
+`apps/test-project` through the real Turbo generator, then lints, typechecks, and unit-tests it; that
+directory is ignored and must never be committed.
+
+Remote-state runtime and test files stay byte-identical between the active app and template except
+for four app-scope `{{name}}` substitutions: the IDB database, replica invalidation channel,
+session-claim storage key, and session-claim channel. A rendered `test-project` must use
+`@snapmatch/test-project` for all four.
 
 Root `dev` resolves `SNAPMATCH_APP_FILTER`, then `SNAPMATCH_APP`, then the only app workspace. It
 fails with a helpful message when no app exists or several apps exist without an explicit choice.
@@ -128,8 +205,15 @@ fails with a helpful message when no app exists or several apps exist without an
 - Use Playwright app tests for route-level workflows and persistence.
 - Use the offline Playwright project when service-worker and deep-link behavior is enabled.
 - Use real IndexedDB in browser tests; do not replace it with a mock.
-- Exercise Firestore Rules and convergence against the Emulator Suite before domain writes ship;
-  retain a bounded production smoke check because the emulator is not a complete production model.
+- Exercise Firestore Rules and convergence against the Auth/Firestore Emulator Suite before domain
+  writes ship; retain a bounded production smoke check because the emulator is not a complete
+  production model.
+- The isolated Rules suite currently passes 33 of 33 cases. The live Web SDK emulator suite passes
+  its full three-principal flow with 1 test, 0 failures, and 278 assertions.
+- In that Web SDK suite, admin bypass may only seed World main and advance fixed deadlines. Sessions,
+  commands, role offers, votes, receipts, reports, and cleanup must use real anonymous clients.
+- No new browser Playwright convergence tests have been added for this rollout because the required
+  ASK-FIRST feature-owner approval is still absent.
 - Prefer role-based selectors and web-first assertions.
 - Keep reduced motion enabled by default in Playwright.
 
@@ -144,8 +228,11 @@ bun run dev           # run the selected app and its watch tasks
 bun run build         # build all current app workspaces
 bun run check:fast    # local/pre-push gate
 bun run check         # full release gate
-bun run firebase:emulators  # local Firestore + Hosting (requires Java)
-bun run firebase:deploy     # build, then deploy Rules/indexes + Hosting
+bun run firebase:emulators         # local Auth + Firestore + Hosting (requires Java 21)
+bun run test:rules                 # isolated demo-project Rules suite (33/33 passing)
+bun run test:runtime-emulator      # live Web SDK three-principal flow (1 test, 278 assertions)
+bun run firebase:deploy            # build and deploy Hosting only
+bun run firebase:deploy:firestore  # explicit, owner-approved Rules/index rollout only
 ```
 
 Use the focused skills under `.agents/skills/` for stack-specific implementation details. Treat

@@ -1,10 +1,10 @@
 ---
 name: node
-description: Node 25 in snapmatch — installed only for tools that refuse to run on Bun, pinned via `.nvmrc` (the single source of truth). The repo does NOT ship `.tool-versions` or a `volta` block; the per-developer version manager is each contributor's choice. Node is a tooling runtime, never an application target. Triggers on: node 25, node version, .nvmrc, .tool-versions, volta, asdf, node tooling, node toolchain.
+description: "Node 25 in snapmatch — installed only for tools that refuse to run on Bun, pinned via `.nvmrc` (the single source of truth). The repo does NOT ship `.tool-versions` or a `volta` block; the per-developer version manager is each contributor's choice. Node is a tooling runtime, never an application target. Triggers on: node 25, node version, .nvmrc, .tool-versions, volta, asdf, node tooling, node toolchain."
 license: MIT
 ---
 
-Owns the Node 25 install used by tools that don't run on Bun. The snapmatch app itself never executes on Node — it ships as static files to GitHub Pages. Node exists here strictly to host build/CI tools that haven't been ported to Bun.
+Owns the Node 25 install used by tools that don't run on Bun. The snapmatch app itself never executes on Node — it ships as static files to Firebase Hosting, with GitHub Pages only an optional mirror. Node exists here strictly to host build/CI tools that haven't been ported to Bun.
 
 ## When to invoke
 - Asked to set Node version for the repo (`.nvmrc`, `engines.node`).
@@ -58,7 +58,7 @@ Both runtimes coexist. Bun is the executor for `bun run check`; Node is availabl
 - **Don't add a `.tool-versions` file** — `.nvmrc` already pins Node, and asdf-nodejs supports `.nvmrc` natively via its `legacy_version_file` setting. A second pin file is a maintenance hazard, not a feature.
 - **Don't add a `"volta": {...}` block to `package.json`** — Volta reads `.nvmrc` for the Node version on its own, and Bun is already pinned via `packageManager`. The block would duplicate both pins.
 - **Don't add asdf, Volta, nvm, fnm, or any version manager to `package.json` deps** — they're shell tools installed globally per developer, not npm packages. They cannot be `peerDependencies` and should not be `devDependencies`.
-- **Don't write a `node` server** — the app is static (see `nitro` for the GH Pages preset).
+- **Don't write a `node` server** — the app is static (see `nitro` for the Firebase Hosting artifact and optional Pages mirror).
 - **Don't use `node:test`** — `bun test` is the unit-test runner (see `bun-test`).
 - **Don't use `npm`/`pnpm`/`yarn`** to install — Bun owns the package manager (see `bun-package-manager`).
 - **Don't pin Node below 22** — Node 22 LTS is the floor; 25 Current is the target.

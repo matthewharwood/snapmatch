@@ -2,10 +2,10 @@
 
 > Historical audit record: PASS counts and “System green” describe the Prompt 006 snapshot, not a
 > fresh audit of the expanded catalog. Its IDB-first and GitHub-Pages-only assumptions are
-> superseded. The current generated seed state remains IDB-local, while the planned shared-state
-> choreography is Firestore authority → Zod parse → IDB replica/outbox → Jotai projection (and the
-> reverse reconciliation path); that full synchronization is not implemented. Firebase Hosting is
-> now canonical, with GitHub Pages optional.
+> superseded. Device seed/settings state remains IDB-local; the implemented shared-state convention
+> is Firestore authority → Zod parse → IDB replica/outbox → Jotai projection (and the reverse command
+> path, with IDB commit before Jotai publication). Production domain sync remains disabled. Firebase
+> Hosting is canonical, with GitHub Pages optional.
 
 ## 1. Summary
 
@@ -26,7 +26,9 @@
 - **Location:** `<skill-root>/jotai/SKILL.md` lines 3, 7, 11, 17–18
 - **Description:** `jotai` skill body asserted ownership over the root `<Suspense>` + `use(idbHydrationPromise)` pattern, write-through with debounce, and `BroadcastChannel` re-hydration. Per matrix Section 2 ("IDB ↔ Jotai") these are owned by `idb`; jotai owns only the `atomWithIDB` factory contract.
 - **Fix applied:** Rewrote jotai's YAML description, opening paragraph, "When to invoke" entry, and "Owns" section to make clear jotai owns only the factory contract; `idb` owns the IDB primitives, root hydration promise, root Suspense pattern, debounced write-through, and BroadcastChannel.
-- **Current applicability:** This ownership correction still describes the generated IDB-local seed implementation. It does not make IDB authoritative for planned shared state; that target is Firestore → Zod → IDB replica/outbox → Jotai and remains unimplemented.
+- **Current applicability:** This ownership correction still describes the generated IDB-local seed
+  implementation. Shared state now follows Firestore → Zod → IDB replica/outbox → Jotai; IDB remains
+  durable local state, never remote authority.
 
 ### Issue 2 — Owner integrity violation: react-19-primitives misattributed root hydration to jotai
 - **Dimension:** 3 (Owner integrity, overlap rule)
@@ -118,7 +120,9 @@
 
 - **Pillar 1 (Storybook-first)** — storybook, storybook-stories, storybook-play-functions, storybook-config, playwright-story-tests
 - **Pillar 2 (Zod-first types)** — zod, t3-env, idb, jotai, ts, tanstack-router-routing
-- **Pillar 3 (historical IDB-first snapshot; superseded for shared state)** — idb and jotai covered the generated local seed. The current target adds Firestore authority and Zod reconciliation through an IDB replica/outbox before Jotai; full synchronization is not implemented.
+- **Pillar 3 (historical IDB-first snapshot; superseded for shared state)** — idb and jotai cover
+  device-local seed state plus the implemented Firestore-authoritative, IDB-durable, Jotai-projected
+  shared-state convention. Production domain traffic is a separate disabled rollout state.
 - **Pillar 4 (CLI-gate-first, zero-warning)** — biome, stylelint, ts, bun-test, turborepo, playwright-story-tests, playwright-app-tests, playwright-pwa-offline
 
 At the time of Prompt 006, every Pillar had at least one enforcing skill. Every Pillar reference in a SKILL.md used the form "Pillar N (Name)" or "Pillar N — Name" without quoting the repository agent-guide prose.
@@ -127,4 +131,9 @@ At the time of Prompt 006, every Pillar had at least one enforcing skill. Every 
 
 ## Verdict
 
-**Historical verdict: System green.** At the Prompt 006 snapshot, all 32 snapmatch skills passed the 9 audit dimensions; 6 issues were found and fixed; the matrix was updated for the documented inconsistency between Section 1 and Section 3 (the `codec` keyword) and for the off-by-one totals; the repository agent guide was untouched; no skills were created or deleted; pixijs* skills were untouched. This verdict does not assert that the later Firebase remote-first expansion has been implemented or freshly audited.
+**Historical verdict: System green.** At the Prompt 006 snapshot, all 32 snapmatch skills passed the
+9 audit dimensions; 6 issues were found and fixed; the matrix was updated for the documented
+inconsistency between Section 1 and Section 3 (the `codec` keyword) and for the off-by-one totals;
+the repository agent guide was untouched; no skills were created or deleted; pixijs* skills were
+untouched. The later remote-first expansion is implemented and documented by the focused current
+skills, `AGENTS.md`, and `STATE_ARCHITECTURE.md`; this historical report is not its test evidence.

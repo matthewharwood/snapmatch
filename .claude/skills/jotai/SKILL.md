@@ -1,22 +1,19 @@
 ---
 name: jotai
-description: "Jotai 2.19+ atom authoring for Snapmatch — the reactive and optimistic projection over durable IDB state, never Firestore authority; covers read/write splits, Zod-validated commands, reconciliation, and the current local-only `atomWithIDB` contract."
+description: "Jotai 2.19+ atom authoring for Snapmatch — the reactive optimistic projection published after durable IDB commits, never Firestore authority; covers commands, reconciliation, sync lifecycle, and local-only atomWithIDB state."
 license: MIT
 ---
 
-The in-memory reactive layer over durable IDB state. Today, generated seed/progress state is
-IDB-local and uses `atomWithIDB(schema, key, default)`. The Firebase bootstrap only exposes the
-`connectionChecks/web` connectivity sentinel; no game-state listener, outbox reconciliation, Auth,
-or App Check exists yet.
-
-In the approved future flow, Firestore is authoritative, IDB is the validated durable replica plus
-outbox, and Jotai is the optimistic projection used by React. Jotai never becomes a second remote
-authority and never treats a successful local set as a Firestore acknowledgement.
+The in-memory reactive layer over durable IDB state. Generated settings/progress remain IDB-local
+through `atomWithIDB`. Remote-owned state uses the implemented `remoteProjectionAtom`,
+`syncLifecycleAtom`, durable enqueue action, and reconciliation action. Firestore is authoritative,
+IDB is the validated committed replica plus outbox, and Jotai is the optimistic view used by React.
+Jotai never becomes a second authority or treats a local set/network echo as acknowledgement.
 
 ## When to invoke
 - Authoring an atom for game progress, settings, content, or another persistent projection.
 - Writing the `atomWithIDB(schema, key, default)` factory (or extending it). The IDB primitives + root suspense pattern this factory plugs into are owned by `idb`.
-- Designing a command atom or reconciliation action for future Firestore-owned state.
+- Designing a command atom or reconciliation action for Firestore-owned state.
 - Choosing between `useAtom`, `useAtomValue`, and `useSetAtom`.
 - Adding a derived atom (sync or async), or a per-id parameterized atom (use the `atomWithIDB` key or `selectAtom` — not `atomFamily`).
 - Consuming the cross-tab change broadcast (the channel itself is owned by `idb`) to refresh affected atoms.
@@ -32,23 +29,32 @@ local-only seed state. IDB primitives, hydration, atomic replica/outbox writes, 
 ## Defers to
 - `zod` — for *how to author* the schema each `atomWithIDB(schema, key, default)` validates against. The schema is the producer; the atom's job is to call `schema.parse` on every set and surface the failure.
 - `idb` — for IDB primitives: the singleton `getDB()`, the typed `IDBPDatabase<AppDB>`, the root `idbHydrationPromise` this skill's atoms `use()`, and the debounced write-through + `BroadcastChannel` plumbing the factory wires into.
-- The future Firestore sync layer — for snapshot subscriptions, command delivery, acknowledgements,
+- The Firestore sync layer — for snapshot subscriptions, command delivery, acknowledgements,
   retries, and server conflict policy. It hands validated durable changes to Jotai reconciliation.
 - `react-19-primitives` (Wave 3, forward) — for the `<Suspense>` boundary and the `use(promise)` call that fronts `idbHydrationPromise`.
 - `bun-test` — for unit-testing pure atom *reducers* with `createStore()`.
 
 ## Snapmatch stack rules
-- **Current bootstrap:** `atomWithIDB` remains the factory for existing IDB-local seed/progress state.
+- **Local-only state:** `atomWithIDB` remains the factory for existing IDB-local seed/progress state.
   The hydration promise resolves once and those atoms read the migrated in-memory snapshot
-  synchronously. The Firestore sentinel is operational UI state, not a world/game projection.
-- **Future remote-owned state:** Jotai is an optimistic projection, never the authority. A local
-  command is Zod-parsed, reduced into Jotai for immediate interaction, persisted atomically to the
-  IDB replica/outbox, delivered to Firestore by the sync layer, then confirmed/rebased/rolled back by
-  reconciliation.
+  synchronously. IDB removes expired outbox evidence, receipts, tombstones, and recovery rows before
+  that snapshot reaches Jotai. Retained RecoveryRecords remain cleanup-only and are omitted from
+  the published hydration snapshot. IDB and sessionStorage retirement markers also suppress every
+  owned pointer, domain row, quarantine row, and hydration issue before publication, including
+  invalid rows whose ownership is recovered from physical keys. The Firestore sentinel is
+  operational UI state, not a world/game projection.
+- **Remote-owned state:** Jotai is an optimistic projection, never the authority. A local command is
+  Zod-parsed and reduced, committed atomically to the IDB outbox/projection checkpoint, and only then
+  published to Jotai. The sync layer delivers it to Firestore; exact receipts/snapshots are committed
+  to IDB before the reconciliation action republishes the view.
 - Remote ingress is strict: **Firestore snapshot → Zod parse → IDB transaction → Jotai
   reconciliation**. Do not set a game atom directly from an unvalidated listener payload.
 - A Jotai write atom may issue a command to the IDB-owned persistence boundary, but components and
   atom reducers do not call Firestore directly.
+- A create-game or join command may be durable in a prospective Game namespace while the confirmed
+  PlayerSession still belongs to the lobby. The projection-free prospective sender may wake for
+  that outbox, but Jotai must keep the confirmed lobby projection until the remote PlayerSession
+  snapshot establishes membership and the host hands off to the confirmed Game lane.
 - Pillar 2 (Zod-first types) means: every `atomWithIDB` takes a Zod schema; on `set`, the factory validates with `schema.parse` (`zod`-owned authoring) and only then writes through to IDB. Atom value type is `z.infer<typeof Schema>` — never hand-written.
 - Pillar 4 (CLI-gate-first) means: a Zod parse failure on atom set throws and surfaces in the dev console — fix it like any other gate failure. The atom reducer's *pure* logic is unit-tested in `bun test`; a real Provider + a real component subscribing is Playwright (Wave 4).
 - React Compiler purity means: Jotai hooks are pure subscribers — safe to call directly in render with no `useMemo`/`useCallback` wrapping (compiler handles memoization).
@@ -60,40 +66,45 @@ local-only seed state. IDB primitives, hydration, atomic replica/outbox writes, 
 
 ```text
 remote: Firestore snapshot -> Zod -> IDB replica -> Jotai reconcile -> React
-local:  user command -> Zod -> Jotai optimistic projection -> IDB replica + outbox
-        -> Firestore write -> authoritative ack/snapshot -> IDB -> Jotai reconcile
+local:  user command -> Zod -> IDB outbox + projection checkpoint -> Jotai optimistic projection
+        -> Firestore write -> exact server receipt/snapshot -> IDB -> Jotai reconcile
 ```
 
 The optimistic projection carries pending command IDs so reconciliation can distinguish confirmed,
 rebased, and rejected work. The same pure reducer must be usable for the initial optimistic change
 and replay after an authoritative snapshot. Jotai state alone is never delivery evidence.
 
-Current status is intentionally narrower: `connectionChecks/web` proves Firebase connectivity, while
-seed/progress state remains IDB-local. Do not claim the choreography above is implemented until the
-Firestore schemas, listeners, outbox, acknowledgements, and tests exist.
+The one exception to ordinary optimistic publication is Game establishment. Create/join work is
+persisted before send, but its prospective Game namespace is transport-only and never enters
+`remoteProjectionAtom`. A confirmed PlayerSession `currentGameId` is the only signal that changes the
+active pointer and permits the normal Game projection to publish. Rejection therefore leaves the
+confirmed lobby view intact instead of briefly rendering a Game the player never joined.
 
-### Future command atom — optimistic projection, not transport
+The generic Firebase and local-state convention is implemented, while production domain sync stays
+disabled. `connectionChecks/web` remains telemetry; it is never projected into game atoms. App Check
+and a trusted competitive reducer are not implied.
+
+### Durable-first command atom — optimistic projection, not transport
 
 ```ts
 import { atom } from "jotai";
 
 export const worldProjectionAtom = atom(initialWorldProjection);
 
-export const issueWorldCommandAtom = atom(null, (get, set, rawCommand: unknown) => {
+export const issueWorldCommandAtom = atom(null, async (get, set, rawCommand: unknown) => {
   const command = WorldCommandSchema.parse(rawCommand);
   const previous = get(worldProjectionAtom);
   const optimistic = reduceWorld(previous, command);
 
+  await persistReplicaAndEnqueue(previous, optimistic, command);
   set(worldProjectionAtom, markPending(optimistic, command.id));
-  void persistReplicaAndEnqueue(previous, optimistic, command).catch((error) => {
-    set(worldProjectionAtom, reconcilePersistenceFailure(previous, command.id, error));
-  });
 });
 ```
 
-`persistReplicaAndEnqueue` is IDB-owned and commits replica + outbox atomically. A separate sync loop
-sends the command. When the Firestore snapshot has been validated and committed to IDB, an explicit
-Jotai write action reconciles the projection. Never hide that sequence inside a render or effect.
+`persistReplicaAndEnqueue` is IDB-owned and commits the command/checkpoint atomically before Jotai is
+changed. A separate sync loop sends the command. When a server-confirmed receipt/snapshot has been
+validated and committed to IDB, an explicit Jotai write action reconciles the projection. Never hide
+that sequence inside a render or transport callback.
 
 ### Define an atom at module scope (never in render)
 ```ts
@@ -156,7 +167,7 @@ export function atomWithIDB<S extends ZodType>(
 }
 ```
 The factory parses on set, writes through to IDB, and broadcasts to other tabs. It describes the
-existing IDB-local seed state. Do not reuse this direct debounced write as the future remote-command
+existing IDB-local seed state. Do not reuse this direct debounced write as the remote-command
 outbox; remote-owned changes need atomic replica + command persistence and explicit reconciliation.
 
 ### Root `<Suspense>` + `use(idbHydrationPromise)` — the only suspense for hydration
@@ -182,7 +193,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 }
 ```
 A *single* root suspense. After it resolves, current `atomWithIDB` atoms read their initial value
-synchronously — no per-atom suspense or waterfalls. In the future flow this is the last durable local
+synchronously—no per-atom suspense or waterfalls. In the remote flow this is the last durable local
 replica; a later Firestore snapshot reconciles it. The `<Provider>` lets tests and Storybook use a
 fresh store.
 
@@ -233,11 +244,11 @@ state must flow through Zod and IDB before Jotai reconciliation.
 For current *local-only persistent* per-id state, the `key` parameter on `atomWithIDB` already IS the
 family — the IDB row is the cache, and a tiny module-scope `Map<id, atom>` memoizes the atom instance
 so two components calling `getProgressAtom(id)` share subscription state. Bounded by IDB row count,
-so no `setShouldRemove` policy is needed. Future remote-owned collections also key the durable IDB
+so no `setShouldRemove` policy is needed. Remote-owned collections also key the durable IDB
 replica by ID, but mutations go through command/outbox atoms rather than this direct-write factory.
 
 ```ts
-// apps/example-game/app/state/atoms.ts
+// apps/<app>/app/state/atoms.ts
 import { type GameProgress, GameProgressSchema } from "@snapmatch/schemas";
 import type { WritableAtom } from "jotai";
 import { atomWithIDB } from "~/lib/atom-with-idb";
@@ -292,12 +303,14 @@ Fresh store per story/test gives total isolation — the BroadcastChannel still 
 
 ## Anti-patterns
 - **Don't put durable or remote-projected state in `useState`** — the iPad-over-LAN reload erases it.
-  Use the current `atomWithIDB` path for local-only state or a command/reconciliation atom backed by
-  the future IDB replica/outbox for remote-owned state.
+  Use the `atomWithIDB` path for local-only state or a command/reconciliation atom backed by the IDB
+  replica/outbox for remote-owned state.
 - **Don't call Firestore directly from a component or optimistic atom reducer** — enqueue a validated
   command through the persistence boundary and let the sync layer deliver it.
 - **Don't apply an unvalidated Firestore payload to an atom** — Zod and IDB commit precede Jotai
   reconciliation.
+- **Don't publish a prospective Game namespace** — create/join egress may send its durable outbox,
+  but only confirmed membership may replace the lobby projection.
 - **Don't treat `connectionChecks/web` as application state** — it is only the current connectivity
   sentinel.
 - **Don't open a per-atom suspense for IDB hydration** — the root `<Suspense>` + `use(idbHydrationPromise)` runs once. Per-atom suspense breaks the synchronous-read guarantee and slows mount.
@@ -307,7 +320,7 @@ Fresh store per story/test gives total isolation — the BroadcastChannel still 
 - **Don't import `loadable` from `jotai/utils`** — deprecated since 2.17. Use `unwrap` for the rare case where a non-Suspense fallback is needed.
 - **Don't define atoms inside a component** — module scope only. Render-defined atoms get a new identity every commit and loop.
 - **Don't write current local-only state through to IDB on every set without debouncing** — the
-  factory's persist helper owns that policy. Future commands instead require an atomic outbox write;
+  factory's persist helper owns that policy. Remote commands instead require an atomic outbox write;
   never debounce away a discrete command.
 - **Don't validate atom values with hand-written checks** — every `atomWithIDB` runs `schema.parse` on set; the schema is the contract (see `zod`).
 

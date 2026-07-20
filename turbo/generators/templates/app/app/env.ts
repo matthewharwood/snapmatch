@@ -1,26 +1,38 @@
 import { createEnv } from "@t3-oss/env-core";
 import * as z from "zod";
 
-const FirebaseEnvironmentSchema = z.discriminatedUnion("enabled", [
-  z.object({
-    enabled: z.literal(false),
-    useEmulators: z.boolean(),
-  }),
-  z.object({
-    enabled: z.literal(true),
-    useEmulators: z.boolean(),
-    apiKey: z.string().startsWith("AIza"),
-    authDomain: z.string().min(1),
-    projectId: z.string().regex(/^[a-z0-9][a-z0-9-]*[a-z0-9]$/),
-    storageBucket: z.string().min(1),
-    messagingSenderId: z.string().regex(/^\d+$/),
-    appId: z.string().min(1),
-    measurementId: z
-      .string()
-      .regex(/^G-[A-Z0-9]+$/)
-      .optional(),
-  }),
-]);
+export const FirebaseEnvironmentSchema = z
+  .discriminatedUnion("enabled", [
+    z.object({
+      enabled: z.literal(false),
+      useEmulators: z.boolean(),
+      domainSyncEnabled: z.literal(false),
+    }),
+    z.object({
+      enabled: z.literal(true),
+      useEmulators: z.boolean(),
+      domainSyncEnabled: z.boolean(),
+      apiKey: z.string().startsWith("AIza"),
+      authDomain: z.string().min(1),
+      projectId: z.string().regex(/^[a-z0-9][a-z0-9-]*[a-z0-9]$/),
+      storageBucket: z.string().min(1),
+      messagingSenderId: z.string().regex(/^\d+$/),
+      appId: z.string().min(1),
+      measurementId: z
+        .string()
+        .regex(/^G-[A-Z0-9]+$/)
+        .optional(),
+    }),
+  ])
+  .superRefine((value, context) => {
+    if (value.enabled && value.useEmulators && !value.projectId.startsWith("demo-")) {
+      context.addIssue({
+        code: "custom",
+        message: "Firebase emulators require a demo-* project ID to prevent production fallback",
+        path: ["projectId"],
+      });
+    }
+  });
 
 const runtimeEnv: Record<string, string | undefined> = {
   ...(typeof process !== "undefined" ? process.env : {}),
@@ -46,6 +58,7 @@ export const env = createEnv({
       .optional(),
     VITE_FIREBASE_ENABLED: z.stringbool().default(false),
     VITE_FIREBASE_USE_EMULATORS: z.stringbool().default(false),
+    VITE_FIREBASE_DOMAIN_SYNC_ENABLED: z.stringbool().default(false),
     VITE_FIREBASE_API_KEY: z.string().min(1).optional(),
     VITE_FIREBASE_AUTH_DOMAIN: z.string().min(1).optional(),
     VITE_FIREBASE_PROJECT_ID: z.string().min(1).optional(),
@@ -62,6 +75,7 @@ export const env = createEnv({
 export const firebaseEnv = FirebaseEnvironmentSchema.parse({
   enabled: env.VITE_FIREBASE_ENABLED,
   useEmulators: env.VITE_FIREBASE_USE_EMULATORS,
+  domainSyncEnabled: env.VITE_FIREBASE_DOMAIN_SYNC_ENABLED,
   apiKey: env.VITE_FIREBASE_API_KEY,
   authDomain: env.VITE_FIREBASE_AUTH_DOMAIN,
   projectId: env.VITE_FIREBASE_PROJECT_ID,

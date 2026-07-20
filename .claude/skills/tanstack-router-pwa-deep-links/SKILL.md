@@ -1,10 +1,10 @@
 ---
 name: tanstack-router-pwa-deep-links
-description: TanStack Router's interaction with the Workbox NavigationRoute for snapmatch — the navigation fallback points at the prerendered shell, the router resolves deep links offline from cache without a server round-trip. Triggers on: spa fallback, navigation fallback, deep link offline, NavigationRoute, router pwa, offline route resolution.
+description: "Future TanStack Router + Workbox NavigationRoute contract for snapmatch — currently unshipped and test-skipped until a service worker is explicitly approved and implemented. Triggers on: spa fallback, navigation fallback, deep link offline, NavigationRoute, router pwa, offline route resolution."
 license: MIT
 ---
 
-Sub-skill of `tanstack`. Owns the contract between Workbox's navigation handling and TanStack Router: when the network is gone (or the user lands on a deep URL that the prerender didn't emit), the service worker hands back the prerendered SPA shell from cache, the router boots, and resolves the URL client-side. No server round-trip; no broken offline deep links. Wave 4's `playwright-pwa-offline` will verify the contract end-to-end.
+Sub-skill of `tanstack`. Owns the **future** contract between Workbox navigation handling and TanStack Router. Snapmatch currently emits no service worker, has no `vite-plugin-pwa` dependency, and keeps the offline-shell Playwright spec skipped. Firebase Hosting handles online SPA rewrites today. Do not describe offline deep links, installation, precaching, or Workbox routing as shipped behavior until implementation and the ASK-FIRST browser test are approved together.
 
 ## When to invoke
 - Configuring Workbox's `NavigationRoute` / `navigateFallback` in the Vite PWA plugin setup.
@@ -14,17 +14,17 @@ Sub-skill of `tanstack`. Owns the contract between Workbox's navigation handling
 - Anything about `NavigationRoute`, `navigateFallback`, `navigateFallbackAllowlist`/`Denylist`.
 
 ## Owns
-TanStack Router's interaction with the Workbox NavigationRoute: navigation fallback points at the prerendered shell, deep-link offline resolution from cache, no server round-trip.
+The future TanStack Router/Workbox interaction: navigation fallback to the prerendered shell and offline URL resolution after a service worker is approved. This skill owns no shipped runtime today.
 
 ## Defers to
 - `tanstack` (parent) — version pin and routing.
 - `tanstack-start-spa-prerender` — for *what* the prerendered shell is (SPA + full prerender). This skill consumes the shell; that one produces it.
 - `tanstack-router-routing` — for how the router resolves the URL once it boots inside the shell.
-- `nitro` — for the actual `404.html` that the `github_pages` preset emits and that the Workbox fallback can also point at.
+- `nitro` — for the current Firebase Hosting online rewrite and the optional Pages-mirror `404.html`; neither is an offline service worker.
 - `playwright-pwa-offline` (Wave 4, forward) — for the end-to-end test that verifies a deep link resolves while offline. This skill defines the contract; that one verifies it.
 
 ## Snapmatch stack rules
-- Pillar 4 (CLI-gate-first) means: the offline-deep-link contract is verified by Playwright in `bun run check`. A regression here means a routing change or a Workbox-config change broke the fallback — fix the wiring, not the test.
+- Pillar 4 (CLI-gate-first) means: keep the offline spec explicitly skipped while no service worker exists. Once the owner approves the exact Playwright design and the PWA implementation lands, the test becomes a required zero-warning gate.
 - The service worker NEVER touches IDB. Assets are the SW's job; IDB is application code (see `idb`).
 - Precache only the app shell — HTML, JS, and CSS bundles, the manifest, icons. Do not precache per-route data. Runtime-cache static assets (images, fonts) with `CacheFirst`.
 - TanStack Router handles all navigation client-side. The Workbox NavigationRoute fallback points at the prerendered shell, not at per-route HTML files. Per-route HTML files exist (the prerender emits one per route), but the fallback is the *single* shell that always boots the SPA.
@@ -32,7 +32,7 @@ TanStack Router's interaction with the Workbox NavigationRoute: navigation fallb
 
 ## Patterns
 
-### `vite-plugin-pwa` Workbox config
+### Future `vite-plugin-pwa` Workbox config
 ```ts
 // apps/example-game/vite.config.ts (Workbox excerpt) — pinned: vite-plugin-pwa ^1.x, workbox ^7.x
 import { VitePWA } from "vite-plugin-pwa";
@@ -64,7 +64,7 @@ export default defineConfig({
 ```
 The `navigateFallback: "/index.html"` is load-bearing: it makes every navigation request — including unknown deep links — resolve to the prerendered shell. The router then takes over inside the shell. The denylist keeps asset URLs from being routed through the fallback.
 
-### What happens on a cold offline deep link
+### Intended behavior after the future PWA ships
 ```
 1. User opens /games/sample/3 (offline, has visited the app before so SW is installed).
 2. Browser issues a navigation request → SW intercepts.
@@ -86,7 +86,7 @@ The prerender (see `tanstack-start-spa-prerender`) emits one HTML file per route
 
 So: **navigationFallback always points at the canonical shell HTML.** Per-route prerender output is for first-paint on online navigation.
 
-### Service-worker registration in the app shell
+### Future service-worker registration in the app shell
 ```tsx
 // apps/example-game/app/main.tsx (excerpt)
 if ("serviceWorker" in navigator) {
@@ -98,7 +98,7 @@ if ("serviceWorker" in navigator) {
 ```
 Register at startup; `autoUpdate` strategy keeps the SW current. Versioned precache ensures users on an old SW pick up new shells on next navigation.
 
-### A `NavigationRoute` denylist for the GH Pages 404
+### Optional Pages-mirror denylist after the future PWA ships
 ```ts
 navigateFallback: "/index.html",
 navigateFallbackDenylist: [
@@ -111,9 +111,9 @@ The `404.html` produced by Nitro's `github_pages` preset (see `nitro`) is what G
 
 ## Anti-patterns
 - **Don't point `navigateFallback` at a per-route HTML file** — pick the single canonical shell. Otherwise Workbox needs to mirror the route tree and unknown URLs break.
-- **Don't precache per-route data** — only HTML, JS, CSS, manifest, icons. Per-route data lives in IDB (see `idb`); the SW is asset-only.
+- **Don't precache application state** — only HTML, JS, CSS, manifest, icons. Firestore owns committed shared state and IDB owns the durable browser replica/outbox (see `idb`); the future SW remains asset-only.
 - **Don't put IDB reads in the service worker** — SW context has no access to your atoms or hydration. The SW is asset-only; the app handles state.
-- **Don't disable the offline test in Playwright** — the contract is verified end-to-end (see `playwright-pwa-offline` in Wave 4). A failure means a Workbox config or routing change broke the fallback; fix the wiring.
+- **Don't unskip the offline Playwright test while the service worker is absent** — first obtain the required test-design approval, implement the Workbox boundary, and then make the contract a required gate.
 - **Don't omit `navigateFallbackDenylist`** for asset URLs — without it, a cache miss on an asset returns the shell HTML and breaks `<img>` / `<link>` loads.
 - **Don't switch to `injectManifest` strategy** unless you have a specific reason — `generateSW` produces the right Workbox config for the snapmatch contract; `injectManifest` requires writing the SW by hand and re-implementing the navigation route.
 - **Don't expect server-side redirects to work offline** — there's no server in this repo (see `tanstack-start-spa-prerender`). All redirects are client-side via `<Link>` / `useNavigate`.

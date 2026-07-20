@@ -7,7 +7,7 @@ license: MIT
 Sub-skill of `tanstack`. Owns the framework-level decision: TanStack Start runs in SPA mode and full-prerenders every route at build time for Firebase Hosting. There is no application server runtime in production. **Nitro is driven internally by the `tanstackStart` Vite plugin** — there is no `apps/<app>/nitro.config.ts`. The static artifact contract (`BASE_PATH=/`, `dist/client/`, and the repository-owned Hosting rewrite) lives in the `nitro` skill — this skill defers there.
 
 ## When to invoke
-- Authoring `apps/example-game/vite.config.ts` for the TanStack Start plugin.
+- Authoring `apps/<app>/vite.config.ts` for the TanStack Start plugin.
 - Setting or fixing `prerender.enabled`, `crawlLinks`, `routes`, or `failOnError`.
 - Opting a route in or out of prerender.
 - Diagnosing a "server function not allowed" or `dist/server/server.js` produced when it shouldn't be.
@@ -26,7 +26,12 @@ TanStack Start in **SPA mode with full prerender**, the Firebase Hosting static 
 
 ## Snapmatch stack rules
 - Pillar 1 (Storybook-first) means: route files are integration sites that compose Storybook-built components — they are not the place to construct UI.
-- Pillar 3 (remote-first, locally resilient state) means prerender only the *shell* of every route: prerender never contacts Firestore. Today the generated progress/settings sample hydrates from IDB through one root promise. Once the owning sync issues land, browser runtime snapshots are Zod-validated and revision-reconciled from authoritative Firestore into the IDB replica/outbox, then projected through Jotai. Routes and components never call Firestore directly, and the sync layer, Auth, and App Check are not implemented yet.
+- Pillar 3 (remote-first, locally resilient state) means prerender only the *shell* of every route:
+  prerender never contacts Auth or Firestore. The generated local state hydrates from IDB through one
+  root promise; only in the browser and after local render may the enabled sync host start anonymous
+  Auth, validate server-confirmed Firestore snapshots, commit them to IDB, and reconcile Jotai.
+  Routes/components never call Firebase directly. Production domain sync remains disabled; App
+  Check is not implemented.
 - Pillar 4 (CLI-gate-first) means: `prerender.failOnError: true` (default in current Start) — a failed prerender fails `bun run build` and therefore `bun run check`.
 - TanStack Start in SPA + prerender mode emits the deployable artifact at `dist/client/`. A `dist/server/server.js` file ALSO appears as part of the prerender pipeline (it's used internally to render the shell), but ONLY `dist/client/` ships to Firebase Hosting. Repository-owned Hosting configuration rewrites SPA navigations to `index.html`; any `404.html` or `.nojekyll` compatibility files are not the production routing authority.
 - Set **`srcDirectory: "app"`** in `tanstackStart({...})` — the plugin defaults to `src/`. Without this, the plugin can't resolve the router entry.
@@ -79,7 +84,9 @@ function Dashboard() {
   return <main>{/* … */}</main>;
 }
 ```
-In snapmatch every route effectively behaves this way — the shell is static. Today the client fills the generated sample from IDB; after the sync layer lands, shared state still reaches the route only through IDB/Jotai reconciliation. `ssr: false` makes that explicit per-route when needed.
+In Snapmatch every route effectively behaves this way—the shell is static. The client fills local
+state from IDB; shared state later reaches the route only through IDB/Jotai reconciliation after the
+browser sync host starts. `ssr: false` makes that explicit per route when needed.
 
 ### Build output (what to expect)
 ```

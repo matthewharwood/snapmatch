@@ -1,6 +1,6 @@
 ---
 name: micro-utilities
-description: Zero-dependency TypeScript utilities for snapmatch — native ECMAScript first (`structuredClone`, `Object.groupBy`, `Map.groupBy`, `toSorted`, `replaceAll`, `Intl.NumberFormat`), then Bun built-ins (`Bun.deepEquals`, `Bun.escapeHTML`, `Bun.password`, `Bun.file`) for tooling/scripts only, then a one-line typed inline helper, then `just-*` micro-packages, then `memoize-one` (module scope only). Calibrated for Bun 1.3.13 / Node 25 / TypeScript 7 with React 19 + Compiler. Triggers on: structuredClone, deep clone, deep merge, deep equality, group by, partition, pick omit, debounce, throttle, memoize-one, just-extend, micro utilities, lodash alternative.
+description: "Zero-dependency TypeScript utilities for snapmatch — native ECMAScript first (`structuredClone`, `Object.groupBy`, `Map.groupBy`, `toSorted`, `replaceAll`, `Intl.NumberFormat`), then Bun built-ins (`Bun.deepEquals`, `Bun.escapeHTML`, `Bun.password`, `Bun.file`) for tooling/scripts only, then a one-line typed inline helper, then `just-*` micro-packages, then `memoize-one` (module scope only). Calibrated for Bun 1.3.13 / Node 25 / TypeScript 7 with React 19 + Compiler. Triggers on: structuredClone, deep clone, deep merge, deep equality, group by, partition, pick omit, debounce, throttle, memoize-one, just-extend, micro utilities, lodash alternative."
 license: MIT
 ---
 
@@ -44,7 +44,7 @@ The decision order above, the native-first preference, the `just-*` adoption rul
 
 ## Snapmatch stack rules
 - **Pillar 4 (CLI-gate-first):** every helper must compile under `tsgo --noEmit` strict and lint clean under Biome before `bun run check` will pass. No `any`, no `as` casts at module boundaries (Pillar 2 — parse with Zod instead).
-- **Bundle hygiene matters more than usual.** Snapmatch stack ships static to GH Pages and reloads live on iPad over LAN. Prefer the native API or a 3-line inline helper over a 1KB `just-*` package; prefer a 1KB `just-*` package over a 70KB `lodash` import.
+- **Bundle hygiene matters more than usual.** Snapmatch ships static browser assets to Firebase Hosting and reloads live on iPad over LAN. Prefer the native API or a 3-line inline helper over a 1KB `just-*` package; prefer a 1KB `just-*` package over a 70KB `lodash` import.
 - **`Bun.*` is browser-forbidden.** `Bun.deepEquals`, `Bun.escapeHTML`, `Bun.password`, `Bun.file`, `Bun.$`, `Bun.serve` are tooling/scripts only (see `bun-runtime`). Vite bundles browser code; `Bun.*` symbols don't exist there. For browser code use the native column or write inline.
 - **Side-channel rule applies to debounce/throttle.** `just-debounce-it` / `just-throttle` mutate captured-ref state across calls — same shape as anime.js / PixiJS (see `react-compiler-rules`). Hoist them to module scope or wrap in a `useEffect`-only pattern; never recreate the debounced function in render. Do NOT reach for `useCallback` to stabilize them — let the Compiler memoize the JSX and keep the function reference stable via module scope.
 - **`memoize-one` only at module scope.** Inside a component, the Compiler memoizes; manual `memoize-one` is forbidden by Pillar 4. The legitimate use is `const computeStyles = memoizeOne(buildStyles)` once at the top of a file.
@@ -199,7 +199,7 @@ Defined once at the top of a file. `useMemo` would re-cache per-component; modul
 - **Don't reach for `useCallback` to stabilize a debounced function** — hoist it to module scope; the Compiler handles the rest.
 - **Don't import `node-fetch` / `cross-fetch`** — `fetch` is global on Bun and Node 21+.
 - **Don't import `dotenv`** — Bun loads `.env` automatically; build-time vars go through `t3-env`.
-- **Don't import `bcrypt` / `argon2`** — there is no server in snapmatch; auth doesn't apply on GH Pages.
+- **Don't import `bcrypt` / `argon2`** — there is no application server in Snapmatch; browser-session Firebase Anonymous Auth is owned by the remote boundary, not a password hash in the static app.
 - **Don't validate with anything other than Zod** — Pillar 2; Valibot / Yup / Joi / AJV are forbidden (see `zod`).
 - **Don't grow a shared `utils/` graveyard** — co-locate small helpers with their call sites; only promote to a shared file when ≥2 callers exist with identical signatures.
 

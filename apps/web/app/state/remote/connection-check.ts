@@ -1,4 +1,4 @@
-import { doc, getDocFromServer, serverTimestamp, setDoc, Timestamp } from "firebase/firestore";
+import { doc, getDocFromServer, Timestamp } from "firebase/firestore";
 import * as z from "zod";
 
 import { firebaseEnv } from "~/env";
@@ -35,21 +35,7 @@ export async function probeFirestoreConnection(): Promise<FirestoreConnectionRes
 
   try {
     startFirebaseAnalytics();
-    let createdAt = await readSentinel();
-    if (!createdAt) {
-      const firestore = getFirestoreClient();
-      if (!firestore) return { status: "disabled" };
-      try {
-        await setDoc(doc(firestore, "connectionChecks", "web"), {
-          createdAt: serverTimestamp(),
-        });
-      } catch {
-        // Two first-time clients can race. The Rules allow only create, so the
-        // loser re-reads the winner's immutable document instead of updating it.
-      }
-      createdAt = await readSentinel();
-    }
-
+    const createdAt = await readSentinel();
     if (!createdAt) return { status: "error" };
     return FirestoreConnectionResultSchema.parse({
       status: "connected",

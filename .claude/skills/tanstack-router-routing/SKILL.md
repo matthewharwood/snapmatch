@@ -23,13 +23,18 @@ File-based routing in `app/routes/`, route trees, route params, search params, l
 - `tanstack-router-pwa-deep-links` — for what the navigation fallback resolves to when a route is hit offline.
 - `tanstack-router-preload` — for the `defaultPreload` policy, per-`<Link preload="...">` overrides, and the `quicklink`-rejected position. The `<Link>` API itself lives here; the `preload` prop *value* is owned there.
 - `react-19-primitives` — for `<Suspense>` boundaries inside route components and `use(promise)` reads of stable promises.
-- `jotai` — for route-level reads of the reactive projection and dispatch of validated commands. The state boundary, not the route, owns IDB and future Firestore interaction.
+- `jotai` — for route-level reads of the reactive projection and dispatch of validated commands. The
+  state boundary, not the route, owns IDB and Firestore interaction.
 - `t3-env` — for `env.VITE_*` access inside a route component.
 
 ## Snapmatch stack rules
 - Pillar 1 (Storybook-first) means: a route file is an integration site, not a construction site. Build the inner pieces in Storybook first; the route file composes them.
 - Pillar 2 (Zod-first types) means: every route param and every search param is parsed through a `z.object` schema. The TS type comes from `z.infer` — never hand-written. See `zod`.
-- Pillar 3 (remote-first, locally resilient state) means routes read Jotai projections and dispatch validated commands; they never call Firestore directly or own durable state. The generated progress/settings sample is currently IDB-local and hydrates through one root promise. Once the owning sync issues land, committed shared state is Zod-validated and revision-reconciled from authoritative Firestore into the IDB replica/outbox, then projected through Jotai. Auth, App Check, and that sync layer are not implemented yet.
+- Pillar 3 (remote-first, locally resilient state) means routes read Jotai projections and dispatch
+  validated commands; they never call Firebase directly or own durable state. Device settings/sample
+  progress hydrate from IDB through one root promise. After local render, the enabled browser sync
+  host uses anonymous Auth and commits Zod-validated server state to the IDB replica/outbox before
+  Jotai updates. Production domain sync remains disabled; App Check is not implemented.
 - Pillar 4 (CLI-gate-first) means: a route that fails to prerender (param parser throws, loader throws) fails the build. Don't suppress; fix.
 - The generated `routeTree.gen.ts` is owned by the plugin and lives at **`apps/<name>/app/routeTree.gen.ts`** (one level above `routes/`, not inside it — putting it in `routes/` makes the plugin warn "does not export a Route"). Never hand-edit it; commit it (or `.gitignore` it — pick one and stick to it).
 - The router factory exports **`getRouter()`**, not `createRouter()` — TanStack Start's plugin generates the `Register { router: Awaited<ReturnType<typeof getRouter>> }` declaration block expecting that name.
@@ -81,7 +86,9 @@ function RootComponent() {
   );
 }
 ```
-The shell is what the prerender writes to disk. Today the client hydrates the generated IDB-local sample to fill it in; future shared state enters through the Firestore → Zod/revision reconciliation → IDB → Jotai boundary, never through the route itself.
+The shell is what the prerender writes to disk. The client hydrates the generated IDB-local sample;
+shared state enters later through Firestore → Zod/revision reconciliation → IDB → Jotai, never
+through the route itself.
 
 ### Error & notFound boundaries — load-bearing for Pillar 3
 Every snapmatch app MUST wire BOTH a per-route boundary on `__root__` AND a router-level fallback. A render throw from a deeper route bubbles up to the closest `errorComponent`; if a route doesn't declare one, it falls through to root; if root somehow doesn't render (route-resolution itself throws, loader rejects), the router's `defaultErrorComponent` catches. Same shape for `notFoundComponent` / `defaultNotFoundComponent` for `notFound()` calls.
@@ -141,7 +148,10 @@ test("RouteError re-throws on the server (prerender failOnError gate)", () => {
 ```
 
 What this catches in snapmatch specifically:
-- **Pillar 3 — current IDB-corrupt-state recovery.** A schema mismatch in the generated sample's IDB data (manual DevTools edit, half-applied migration on a flaky iPad reload) throws inside `use(idbHydrationPromise)` or atom getters → the player sees the recovery UI on the iPad, not a blank page. Future remote parse/reconciliation failures must surface through the same application-owned boundary.
+- **Pillar 3 — IDB-corrupt-state recovery.** A schema mismatch in generated IDB data (manual
+  DevTools edit, half-applied migration on a flaky iPad reload) surfaces through
+  `use(idbHydrationPromise)`/typed recovery rather than a blank page. Remote parse/reconciliation
+  failures use quarantine/recovery through the same application-owned boundary.
 - **Pillar 2 — Zod parse-on-set throws.** An atom set with bad data throws synchronously; the boundary renders the error UI, React still logs to console (Pillar 2 stays loud in dev).
 - **Side-channel setup throws.** A bug inside `usePixiApp`'s `setup` callback or `useAnime`'s anime params throws → boundary renders, side channel disposes via the hook's cleanup.
 - **Per-route component throws** isolated to the route — a render bug in `/games/sample/$level` doesn't crash `/games` listings.

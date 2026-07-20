@@ -19,12 +19,20 @@ React 19 primitives encouraged by the stack: `use(promise)`, `useTransition`, `u
 ## Defers to
 - `react` (parent) — version pin and routing.
 - `react-compiler-rules` — for "no `useMemo` around a `use(promise)` read"; the Compiler memoizes already.
-- `idb` — for the current snapmatch root `<Suspense>` + `use(idbHydrationPromise)` *integration*. This skill describes what `use(promise)` does; `idb` owns the promise itself, the Suspense pattern at the app shell, the generated sample's debounced write-through and `BroadcastChannel` re-hydration, and the future durable replica/outbox boundary.
-- `jotai` — for the reactive projection that consumes hydrated state once `use(idbHydrationPromise)` resolves, including future optimistic command state after the sync layer lands.
+- `idb` — for the Snapmatch root `<Suspense>` + `use(idbHydrationPromise)` integration. This skill
+  describes what `use(promise)` does; `idb` owns the promise, shell boundary, local-only debounced
+  write-through, post-commit BroadcastChannel invalidation, and durable replica/outbox boundary.
+- `jotai` — for the reactive projection that consumes hydrated state once
+  `use(idbHydrationPromise)` resolves, including optimistic command state published after IDB commit.
 - `tanstack-router-routing` — for `<Suspense>` boundaries inside route components / loaders.
 
 ## Snapmatch stack rules
-- Pillar 3 (remote-first, locally resilient state) keeps the one root `<Suspense>` + `use(idbHydrationPromise)` contract for the generated IDB-local sample. Once the owning sync issues land, committed shared state flows from Firestore through Zod validation and revision reconciliation into the IDB replica/outbox, then into Jotai; local commands project optimistically through Jotai and persist to that outbox before the state boundary sends them remotely. Components use atoms or command APIs and never call Firestore directly. The sync layer, Auth, and App Check are not implemented yet.
+- Pillar 3 (remote-first, locally resilient state) keeps one root `<Suspense>` +
+  `use(idbHydrationPromise)` contract. Committed shared state flows from Firestore through Zod and
+  revision reconciliation into the IDB replica/outbox, then into Jotai. Local commands commit to the
+  IDB outbox/checkpoint before optimistic Jotai publication and remote delivery. Components use atoms
+  or command APIs and never call Firebase directly. Production domain sync remains disabled; App
+  Check is not implemented.
 - Pillar 4 (CLI-gate-first) means: a `use(promise)` that throws an unhandled rejection bubbles to the nearest error boundary; in dev that surface counts as a gate failure of the same severity as a TS error. Wrap risky promises in error boundaries.
 - React Compiler purity (see `react-compiler-rules`) means: `useTransition`'s start callback is fine in render path; `useOptimistic`'s reducer is a pure function of `(state, action)` — same purity rule as Jotai derivations.
 - Server components are not used (SPA-only). `useFormStatus` works inside client `<form>` elements driven by an action prop; there is no RSC form integration in this repo.
@@ -50,7 +58,10 @@ export function Outer({ promise }: { promise: Promise<string> }) {
   );
 }
 ```
-The Promise must be **stable across renders** (created at module scope, in a parent atom, or in a parent's effect — never `new Promise()` in a child render). The current snapmatch pattern creates the IDB hydration Promise once at module load and `use()`s it at the root shell — see `idb` for the canonical wiring. Future remote listeners reconcile through the state layer and update IDB/Jotai; they do not create per-component Firestore promises.
+The Promise must be **stable across renders** (created at module scope, in a parent atom, or in a
+parent's effect—never `new Promise()` in a child render). Snapmatch creates the IDB hydration Promise
+once at module load and `use()`s it at the root shell. Remote listeners reconcile through the state
+layer into IDB/Jotai; they do not create per-component Firestore promises.
 
 ### `useTransition` — mark an update non-urgent
 ```tsx
@@ -114,7 +125,10 @@ export function CompleteButton() {
   );
 }
 ```
-The reducer `(state, action) => newState` is a pure function — same purity discipline as Jotai derived atoms (see `react-compiler-rules`). On commit, React reverts `optimistic` to the real `progress` value. For future shared state, dispatch a validated command through the Jotai/state boundary; that boundary owns the IDB outbox and Firestore acknowledgement/rejection choreography.
+The reducer `(state, action) => newState` is pure—the same discipline as Jotai derived atoms. On
+commit, React reverts `optimistic` to the real value. For shared state, dispatch a validated command
+through the Jotai/state boundary; that boundary durably commits the IDB outbox before publication and
+owns Firestore acknowledgement/rejection choreography.
 
 ### `useActionState` — bind a form action and read its result
 ```tsx
@@ -162,7 +176,10 @@ export function Page() {
   );
 }
 ```
-For the current snapmatch root hydration boundary, see `idb` — there is exactly one of those at the app shell (with `fallback={null}` because the prerendered HTML shell *is* the fallback). `jotai` consumes the resolved IDB snapshot afterward; future remote reconciliation still enters React through IDB/Jotai rather than a route or component-owned Firestore promise.
+For the Snapmatch root hydration boundary, see `idb`—there is exactly one at the app shell (with
+`fallback={null}` because the prerendered HTML shell is the fallback). `jotai` consumes the resolved
+IDB snapshot afterward; remote reconciliation enters React through IDB/Jotai rather than a route or
+component-owned Firestore promise.
 
 ### `useId` — stable IDs for ARIA wiring
 ```tsx

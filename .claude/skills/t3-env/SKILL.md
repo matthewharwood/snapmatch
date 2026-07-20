@@ -40,6 +40,11 @@ typed `env` import, and the public Firebase Web configuration boundary.
   identifier mandatory.
 - `VITE_FIREBASE_USE_EMULATORS` is a public boolean switch, not a credential. Keep it `false` in the
   canonical Hosting build and permit it in both branches of the Firebase discriminated union.
+- `VITE_FIREBASE_DOMAIN_SYNC_ENABLED` is an independent public rollout switch. It must be exactly
+  `false` when Firebase itself is disabled, defaults to `false` in generated and production apps,
+  and may be `true` only for the demo-project emulator until the production checkpoint is approved.
+- An emulator-enabled configuration must use a `demo-*` project ID. Reject any other project at the
+  Zod boundary so a missing emulator cannot fall through to production.
 - Firebase Admin private keys, service-account JSON, refresh tokens, and
   `GOOGLE_APPLICATION_CREDENTIALS` never enter `client`, `.env`, `.env.local`, or the browser bundle.
   The Admin SDK is not part of this static client.
@@ -65,6 +70,7 @@ export const env = createEnv({
     VITE_GAME_TITLE: z.string().min(1),
     VITE_FIREBASE_ENABLED: z.stringbool().default(false),
     VITE_FIREBASE_USE_EMULATORS: z.stringbool().default(false),
+    VITE_FIREBASE_DOMAIN_SYNC_ENABLED: z.stringbool().default(false),
     VITE_FIREBASE_API_KEY: z.string().startsWith("AIza").optional(),
     VITE_FIREBASE_AUTH_DOMAIN: z.string().min(1).optional(),
     VITE_FIREBASE_PROJECT_ID: z
@@ -81,11 +87,17 @@ export const env = createEnv({
   emptyStringAsUndefined: true,
 });
 
-const FirebaseEnvironmentSchema = z.discriminatedUnion("enabled", [
-  z.object({ enabled: z.literal(false), useEmulators: z.boolean() }),
+const FirebaseEnvironmentSchema = z
+  .discriminatedUnion("enabled", [
+  z.object({
+    enabled: z.literal(false),
+    useEmulators: z.boolean(),
+    domainSyncEnabled: z.literal(false),
+  }),
   z.object({
     enabled: z.literal(true),
     useEmulators: z.boolean(),
+    domainSyncEnabled: z.boolean(),
     apiKey: z.string().startsWith("AIza"),
     authDomain: z.string().min(1),
     projectId: z.string().regex(/^[a-z0-9][a-z0-9-]*[a-z0-9]$/),
@@ -94,11 +106,21 @@ const FirebaseEnvironmentSchema = z.discriminatedUnion("enabled", [
     appId: z.string().min(1),
     measurementId: z.string().regex(/^G-[A-Z0-9]+$/).optional(),
   }),
-]);
+])
+.superRefine((value, context) => {
+  if (value.enabled && value.useEmulators && !value.projectId.startsWith("demo-")) {
+    context.addIssue({
+      code: "custom",
+      message: "Firebase emulators require a demo-* project ID",
+      path: ["projectId"],
+    });
+  }
+});
 
 export const firebaseEnv = FirebaseEnvironmentSchema.parse({
   enabled: env.VITE_FIREBASE_ENABLED,
   useEmulators: env.VITE_FIREBASE_USE_EMULATORS,
+  domainSyncEnabled: env.VITE_FIREBASE_DOMAIN_SYNC_ENABLED,
   apiKey: env.VITE_FIREBASE_API_KEY,
   authDomain: env.VITE_FIREBASE_AUTH_DOMAIN,
   projectId: env.VITE_FIREBASE_PROJECT_ID,
@@ -168,6 +190,11 @@ if (firebaseEnv.enabled) {
     measurementId: firebaseEnv.measurementId,
   });
 }
+
+// Starting authenticated domain listeners/outbox delivery is a separate gate.
+if (firebaseEnv.enabled && firebaseEnv.domainSyncEnabled) {
+  // Start the app-owned synchronization host after IDB hydration.
+}
 ```
 The discriminant narrows every required field to `string`. No cast, non-null assertion, or direct
 `process.env` access is needed in application code.
@@ -182,6 +209,7 @@ jobs:
       VITE_GAME_TITLE: ${{ vars.VITE_GAME_TITLE }}
       VITE_FIREBASE_ENABLED: "true"
       VITE_FIREBASE_USE_EMULATORS: "false"
+      VITE_FIREBASE_DOMAIN_SYNC_ENABLED: "false"
       VITE_FIREBASE_API_KEY: ${{ vars.VITE_FIREBASE_API_KEY }}
       VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.VITE_FIREBASE_AUTH_DOMAIN }}
       VITE_FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID }}
@@ -218,6 +246,10 @@ the CLI action and must never be copied into `VITE_*`.
   a `client.VITE_*` field** — every value is shipped in the JS bundle and publicly visible.
 - **Don't call an optional-field Firebase config validated** just because each field is optional —
   parse the enabled/disabled discriminated union so partial enabled configurations fail the build.
+- **Don't couple Firebase initialization to domain rollout** — the sentinel/Analytics boundary may be
+  enabled while `VITE_FIREBASE_DOMAIN_SYNC_ENABLED=false` keeps Auth listeners and writes stopped.
+- **Don't use a production project ID with `VITE_FIREBASE_USE_EMULATORS=true`** — require `demo-*` so
+  an unavailable emulator cannot become an accidental production write path.
 - **Don't write `runtimeEnv: process.env` alone** in a Vite app — config evaluation needs
   `process.env`, while the browser build needs `import.meta.env`; merge both.
 - **Don't hand-write an `Env` type** — `createEnv` infers it from the Zod schemas (see `zod`).

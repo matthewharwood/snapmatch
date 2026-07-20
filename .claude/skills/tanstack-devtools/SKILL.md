@@ -116,7 +116,9 @@ plugins={[
 ]}
 ```
 
-Not relevant for snapmatch today: Firebase Hosting is static and has no application server, while the current browser-side Firebase bootstrap only checks an immutable sentinel. Future shared state follows Firestore → IDB replica/outbox → Jotai; static hosting alone is not a reason to add TanStack Query.
+Not relevant for Snapmatch: Firebase Hosting is static and has no application server. The browser
+sync host already follows Firestore → IDB replica/outbox → Jotai and owns its listeners/retries;
+static hosting or remote state is not a reason to add TanStack Query.
 
 ### Verifying zero production residue
 

@@ -27,7 +27,13 @@ Playwright end-to-end tests pointed at the built/preview app: route workflows, I
 
 ## Snapmatch stack rules
 - **ASK FIRST before writing or modifying any Playwright test.** Pillar 4 manifestation; canonical detail in `playwright-conventions`. Surface the structural choices (which route, what to assert, IDB seed, network state, reduced-motion) and wait for the user's answer.
-- Pillar 3 currently means app tests verify the generated progress/settings seed against real IDB: interact, reload, hydrate, and retain the local value. When shared state is implemented, extend this tier to prove Firestore snapshot → Zod parse → revision-aware IDB commit → Jotai, plus optimistic command → IDB outbox → Firestore → acknowledgement/rejection reconciliation. Those convergence paths are required future coverage, not a claim about the current bootstrap.
+- Pillar 3 is implemented in application code and the Auth/Firestore Emulator suites: Firestore
+  snapshot → Zod parse → revision-aware IDB commit → Jotai, plus durable command → IDB outbox →
+  Firestore → exact receipt reconciliation. Existing app Playwright coverage still proves only the
+  generated progress/settings seed against real IDB. Browser convergence, the v3-to-v4 compound-key
+  upgrade, the v4-to-v5 retirement-intent upgrade/reload barrier, offline recovery, and multi-tab
+  identity scenarios remain owner-approved future coverage; do not infer them from Bun or Emulator
+  tests.
 - Pillar 4 (CLI-gate-first) means: a failing app test fails `bun run check`. App-level tests are **CI-only** — the pre-push hook runs `bun run check:fast` which restricts Playwright to `--project=storybook` (`vite preview` against `dist/` would re-validate yesterday's bytes locally; not meaningful). Never `test.skip` to make CI green; fix the workflow or the wiring.
 - Web-first assertions only — `await expect(locator).toBe…()`. No point-in-time queries inside `expect()`.
 - Reduced motion is forced on at the project level (see `playwright-conventions`); animations don't add flake.
@@ -183,7 +189,11 @@ test("interaction during slow network still saves to IDB", async ({ page, contex
 ```
 For the intentionally deferred offline scenarios (SW + deep-link resolution), see `playwright-pwa-offline`; do not unskip them before the build actually emits a Workbox service worker.
 
-When the remote-first issues land, exercise Firestore Rules and multi-client convergence through the Emulator Suite rather than mocking the SDK. Keep a bounded production smoke for the immutable connectivity sentinel; this skill does not treat that sentinel as domain-state synchronization.
+Remote-first browser coverage must exercise Firestore Rules and multi-client convergence through the
+Emulator Suite rather than mocking the SDK. The non-browser emulator baseline is currently 33 of 33
+Rules cases plus one live Web SDK test with 278 assertions. Keep any production smoke bounded to the
+immutable connectivity sentinel until domain rollout is approved; the sentinel is not domain-state
+synchronization.
 
 ### Run the workflow
 ```bash

@@ -59,19 +59,42 @@ Update the README, AGENTS.md, and the focused skill that owns the changed conven
 use `apps/<name>` or a clearly generic sample app and the `@snapmatch/*` scope.
 
 For remote-state changes, audit at least the `t3-env`, `idb`, `jotai`, `nitro`, and
-`five-phase-pass` skills and their mirrors. State what is implemented now separately from the target
-architecture. The current Firebase bootstrap proves connectivity through `connectionChecks/web`;
-it does not by itself implement authentication, App Check, a Firestore-authoritative game model,
-outbox delivery, or reconciliation.
+`five-phase-pass` skills and their mirrors. State what is implemented separately from what is live in
+production. Snapmatch implements browser-session anonymous Auth, domain schemas/Rules, a namespaced
+IDB replica/outbox, and exact receipt reconciliation, while production domain sync remains disabled
+and `connectionChecks/web` remains the only production read. Do not infer App Check, a trusted game
+arbiter, or production domain traffic from the implemented client boundary.
+
+The current remote-state convention uses IDB version 5: version 4 introduced compound
+replica/tombstone keys and its validating v3 rescue migration, while version 5 adds durable
+retirement intents. It also includes exact namespace/entity/path refinements, compare-and-delete
+repair, namespace-bound runtime quarantine, a projection-free prospective Game egress lane, a
+rolling 50-document command feed whose live `QueryDocumentSnapshot` cursor is not a durable
+checkpoint, all-store historical namespace retirement, hydration-time expiry deletion without
+RecoveryRecord publication, and fail-closed identity teardown. Update the owning docs and skills
+when any of those invariants changes.
 
 ## Phase 5 — audit and gate
 
 Search for stale names, deleted workspace references, and drift between the real app and template.
 For a remote boundary, also compare Firebase client initialization, public env schemas, Firestore
 paths and rules, Hosting artifact paths, build-time env injection, emulator/deploy scripts, and
-secret-ignore policy across every owning surface. Render the template and verify that it builds
-without inheriting app-specific Firebase identifiers.
-Then run the appropriate gate:
+secret-ignore policy across every owning surface. For remote state, compare the IDB version and
+migrations, compound physical keys, canonical namespace/path refinements, prospective/confirmed lane
+handoff, rolling command-feed restart behavior, retention sweep, retirement enumeration, and
+teardown ordering. Confirm that retirement attempts every owned namespace, its durable intent is
+cleared only after full success and drained before replacement bootstrap, and hard teardown replaces
+the resumable claim with a strict sanitized `retirement-pending` marker that cannot resume and
+clears only after retirement. Also confirm that row repair preserves a newer cross-tab replacement,
+publishes only rows actually quarantined, and runtime quarantine remains namespace-owned. Root
+hydration must union IDB and sessionStorage retirement markers, recover invalid-row ownership from
+physical keys/tab hashes, suppress all retiring identity evidence, and keep RecoveryRecords out of
+the published snapshot. Render the template and verify that it builds without inheriting
+app-specific Firebase identifiers.
+For remote state, also run the demo-project Auth/Firestore Rules and integration suites before the
+general gate. The retained baseline is 33 of 33 Rules cases and one live Web SDK test with 278
+assertions; report the actual rerun instead of assuming those counts. A Hosting deployment is not
+approval to deploy domain Rules/indexes or enable domain traffic. Then run the appropriate gate:
 
 ```bash
 bun run check:fast

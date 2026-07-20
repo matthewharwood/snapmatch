@@ -1,6 +1,18 @@
 import { type FirebaseApp, getApp, getApps, initializeApp } from "firebase/app";
 import {
+  type Auth,
+  browserSessionPersistence,
+  connectAuthEmulator,
+  initializeAuth,
+  onAuthStateChanged,
+  signInAnonymously,
+  signOut,
+  type User,
+} from "firebase/auth";
+import {
   connectFirestoreEmulator,
+  disableNetwork,
+  enableNetwork,
   type Firestore,
   initializeFirestore,
   memoryLocalCache,
@@ -9,10 +21,12 @@ import {
 import { firebaseEnv } from "~/env";
 
 let firestoreClient: Firestore | undefined;
+let authClient: Auth | undefined;
+let anonymousPrincipalPromise: Promise<User> | undefined;
 let analyticsStarted = false;
 
 export function getFirebaseApp(): FirebaseApp | null {
-  if (!firebaseEnv.enabled) return null;
+  if (typeof window === "undefined" || !firebaseEnv.enabled) return null;
   if (getApps().length > 0) return getApp();
 
   return initializeApp({
@@ -26,6 +40,42 @@ export function getFirebaseApp(): FirebaseApp | null {
   });
 }
 
+export function getFirebaseAuthClient(): Auth | null {
+  if (authClient) return authClient;
+  const app = getFirebaseApp();
+  if (!app) return null;
+
+  authClient = initializeAuth(app, {
+    persistence: browserSessionPersistence,
+  });
+  if (firebaseEnv.enabled && firebaseEnv.useEmulators) {
+    connectAuthEmulator(authClient, "http://127.0.0.1:9099", { disableWarnings: true });
+  }
+  return authClient;
+}
+
+export function ensureAnonymousPrincipal(): Promise<User | null> {
+  const auth = getFirebaseAuthClient();
+  if (!auth) return Promise.resolve(null);
+  if (anonymousPrincipalPromise) return anonymousPrincipalPromise;
+
+  anonymousPrincipalPromise = (async () => {
+    await auth.authStateReady();
+    if (auth.currentUser) return auth.currentUser;
+    return (await signInAnonymously(auth)).user;
+  })().catch((error) => {
+    anonymousPrincipalPromise = undefined;
+    throw error;
+  });
+  return anonymousPrincipalPromise;
+}
+
+/** Observe principal loss/rotation so runtime listeners can tear down first. */
+export function subscribeFirebasePrincipal(onChange: (principal: User | null) => void): () => void {
+  const auth = getFirebaseAuthClient();
+  return auth ? onAuthStateChanged(auth, onChange) : () => undefined;
+}
+
 export function getFirestoreClient(): Firestore | null {
   if (firestoreClient) return firestoreClient;
   const app = getFirebaseApp();
@@ -36,6 +86,30 @@ export function getFirestoreClient(): Firestore | null {
     connectFirestoreEmulator(firestoreClient, "127.0.0.1", 8080);
   }
   return firestoreClient;
+}
+
+export async function setFirestoreNetworkEnabled(enabled: boolean): Promise<void> {
+  const firestore = getFirestoreClient();
+  if (!firestore) return;
+  if (enabled) await enableNetwork(firestore);
+  else await disableNetwork(firestore);
+}
+
+/** Clear the browser-session principal only after listeners/retries are stopped. */
+export async function signOutAnonymousPrincipal(): Promise<void> {
+  const auth = getFirebaseAuthClient();
+  anonymousPrincipalPromise = undefined;
+  if (auth?.currentUser) await signOut(auth);
+}
+
+/** Replace a copied tab principal before creating a new isolated session. */
+export async function rotateAnonymousPrincipal(): Promise<User | null> {
+  const auth = getFirebaseAuthClient();
+  if (!auth) return null;
+  await auth.authStateReady();
+  anonymousPrincipalPromise = undefined;
+  if (auth.currentUser) await signOut(auth);
+  return ensureAnonymousPrincipal();
 }
 
 export function startFirebaseAnalytics(): void {

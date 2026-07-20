@@ -11,9 +11,9 @@ The collection uses **narrow** skills for focused technologies and **broad** rou
 | name | type | parent | owned surface (one sentence) | primary trigger keywords |
 |---|---|---|---|---|
 | zod | narrow | — | Zod 4 schema authoring, `z.infer`, `z.object`, error formatting, codecs/transforms, JSON schema export, and the `defineComponent(schema, fn)` dev-only parse helper. | zod, z.object, z.infer, schema, parse, safeParse, zod 4, transform, refine, ZodError |
-| idb | narrow | — | The `idb` wrapper around IndexedDB for the current generated seed state and, once remote sync lands, the application-owned durable Firestore replica and pending-command outbox; includes stores, transactions, migrations, and cross-tab coordination. | idb, IndexedDB, openDB, object store, IDBPDatabase, idb migration, upgrade callback, atomWithIDB storage, idb hydration, BroadcastChannel sync, idb migration test |
+| idb | narrow | — | The `idb` wrapper around IndexedDB for device-local seed state and the implemented application-owned durable Firestore replica, exact command outbox, checkpoints, recovery, retirement-intent barrier, and cross-tab invalidation. | idb, IndexedDB, openDB, object store, IDBPDatabase, idb migration, upgrade callback, atomWithIDB storage, idb hydration, BroadcastChannel sync, idb migration test |
 | t3-env | narrow | — | `@t3-oss/env-core` setup with `client` + (empty) `server` slots, build-time validation of public `VITE_*` values including Firebase Web config, and the typed `env` import for static deployments. | t3 env, t3-env, env-core, createEnv, VITE_, env validation, env.ts, runtimeEnv, clientPrefix, firebase web config |
-| jotai | narrow | — | Jotai atom authoring and hooks for the current IDB-local generated state and the planned reactive/optimistic projection over the reconciled IDB replica; it is not the durable or remote authority. | jotai, atom, useAtom, useAtomValue, useSetAtom, atomWithIDB, atom family, jotai store, jotai Provider, derived atom |
+| jotai | narrow | — | Jotai atom authoring and hooks for IDB-local generated state and the implemented reactive/optimistic projection published after durable IDB commits; it is not durable or remote authority. | jotai, atom, useAtom, useAtomValue, useSetAtom, atomWithIDB, atom family, jotai store, jotai Provider, derived atom |
 | biome | narrow | — | Biome 2.x config, formatter + linter for `.ts`/`.tsx`/`.js`/`.json`, `biome ci` gate behavior, watch-mode integration with `bun run dev`, and the rule that Biome **does not** touch CSS. | biome, biome.json, biome ci, biome lint, biome format, biome watch, biome rule |
 | stylelint | narrow | — | Stylelint config with the Tailwind plugin for `.css`, `--max-warnings 0`, CLI watcher (the source of truth, not the IDE), and the rule that Stylelint owns CSS exclusively. | stylelint, stylelintrc, stylelint tailwind, stylelint css, stylelint watch, stylelint plugin, max-warnings |
 | animejs | narrow | — | anime.js v4 named-import API (`createTimeline`, `createAnimatable`, `createDraggable`, `createScope`, `stagger`, `utils`), the `useAnime(ref, params, deps)` hook, and `prefers-reduced-motion` short-circuiting. | anime.js, animejs, anime v4, createTimeline, createAnimatable, createScope, createDraggable, useAnime, prefers-reduced-motion, anime utils |
@@ -80,11 +80,21 @@ Resolution rule: **producer owns the API surface; consumer owns the integration 
 - Defers to owner: zod
 - Rationale: The router exposes the `validateSearch` / param-parser hook; the actual schema is authored per zod's rules. The routing sub-skill shows the integration shape and links to zod for schema authoring.
 
-### Firestore → Zod → IDB ↔ Jotai (current seed state and target shared-state choreography)
+### Firestore → Zod → IDB ↔ Jotai (implemented shared-state choreography)
 - Owner: idb
 - Defers to owner: jotai
-- Rationale: Today the generated sample state is IDB-local, with idb owning hydration, persistence, migrations, and cross-tab coordination while Jotai projects that local state. The target for shared state is Firestore authority → Zod boundary parse → revision-aware IDB replica/outbox commit → Jotai projection; local commands flow optimistically through Jotai, atomically into the IDB outbox, then to Firestore before acknowledgement or rejection reconciles back through IDB. This target is documented but full synchronization is not implemented yet.
-- Coverage note: This catalog does not yet assign Firestore client, Security Rules, reconciliation, or outbox delivery to a dedicated executable skill. The current skills must not imply that those pieces already exist.
+- Rationale: Generated device state is IDB-local, with idb owning hydration, persistence, migrations,
+  and cross-tab invalidation while Jotai projects it. Shared state uses Firestore authority → Zod
+  boundary parse → revision-aware IDB replica/outbox commit → Jotai projection. Local commands commit
+  atomically to IDB before optimistic Jotai publication and Firestore delivery; exact acknowledgement
+  or rejection reconciles through IDB. IDB also owns version-5 durable retirement intents,
+  compare-and-delete repair, pre-publication retiring-identity suppression, and cleanup-only
+  RecoveryRecords. Production domain traffic remains disabled separately.
+- Coverage note: The repository implements the Firestore client, Security Rules, reconciliation, and
+  outbox delivery, but this catalog does not assign that whole cross-cutting boundary to one
+  executable skill. `zod`, `idb`, `jotai`, `t3-env`, `nitro`, and `five-phase-pass` own their
+  respective surfaces. None may imply that production domain traffic, App Check, or a trusted
+  reducer is live.
 
 ### Biome ↔ Stylelint (file-extension boundary)
 - Owner per extension: biome owns `.ts`/`.tsx`/`.js`/`.json`; stylelint owns `.css`.
@@ -448,9 +458,14 @@ Each wave is gated by green `bun run check` of every prior wave's output. No ski
 **Count:** 4
 **Pillar mapping:**
 - **Pillar 2 (Zod-first types)** is enforced by zod (producer) and t3-env (consumer of zod for env vars).
-- **Pillar 3 (Remote-first, locally resilient)** is represented today by the local IDB seed + Jotai projection and targets Firestore → Zod → IDB replica/outbox → Jotai for shared state; the full remote synchronization path is not implemented.
+- **Pillar 3 (Remote-first, locally resilient)** is represented by local IDB seed state plus the
+  implemented Firestore → Zod → IDB replica/outbox → Jotai shared-state path.
 
-**Rationale:** Schemas define every boundary shape. Today IDB owns only the generated local seed state and Jotai projects it in memory. The planned shared-state flow makes Firestore authoritative, validates snapshots and commands with Zod, commits a revision-aware IDB replica/outbox, and then updates Jotai; acknowledgements and rejections reconcile in the reverse direction. Order within the wave remains zod, t3-env, idb, then jotai, but this catalog order is not evidence that the full synchronization path has shipped.
+**Rationale:** Schemas define every boundary shape. IDB owns generated local seed state and the
+application's durable shared replica/outbox; Jotai projects both in memory. Firestore-authoritative
+snapshots and commands are validated with Zod and committed to IDB before Jotai updates;
+acknowledgements/rejections reconcile in the reverse direction. Order within the wave remains zod,
+t3-env, idb, then jotai. Production enablement is a separate rollout decision.
 
 ### Wave 3 — UI core & framework (11 skills)
 **Skills:** react (router), react-compiler-rules, react-19-primitives, tailwind, animejs, tanstack (router), tanstack-start-spa-prerender, tanstack-router-routing, tanstack-router-pwa-deep-links, tanstack-router-preload, tanstack-devtools
@@ -476,7 +491,8 @@ Each wave is gated by green `bun run check` of every prior wave's output. No ski
 **Pillar coverage check:**
 - Pillar 1 (Storybook-first) → storybook, storybook-stories, storybook-play-functions, storybook-config, playwright-story-tests
 - Pillar 2 (Zod-first types) → zod, t3-env, idb, jotai, ts, tanstack-router-routing
-- Pillar 3 (Remote-first, locally resilient) → zod, idb, jotai (target choreography documented; full Firestore synchronization not implemented)
+- Pillar 3 (Remote-first, locally resilient) → zod, idb, jotai (implemented choreography;
+  production domain sync disabled)
 - Pillar 4 (CLI-gate-first, zero-warning) → biome, stylelint, ts, bun-test, turborepo, playwright-story-tests, playwright-app-tests, playwright-pwa-offline
 - Every Pillar has ≥1 enforcing skill. ✓
 
@@ -502,7 +518,12 @@ What the latest version of each tech requires the SKILL.md to reflect. These are
 - Migrations: switch on `oldVersion` inside `upgrade`; never assume linear hops.
 - `BroadcastChannel` is a browser primitive (not part of `idb`); the skill must own the multi-tab re-hydration pattern explicitly.
 - **Current snapmatch rule:** generated sample progress/settings are IDB-local; the root `idbHydrationPromise` resolves once and `atomWithIDB` reads synchronously after that.
-- **Target shared-state rule:** after Zod validation, IDB becomes the application-owned durable Firestore replica plus pending-command outbox. Firestore SDK persistence stays memory-only so it cannot create a competing durable cache. This target is not fully implemented yet.
+- **Shared-state rule:** after Zod validation, IDB is the application-owned durable Firestore replica
+  plus pending-command outbox. Firestore SDK persistence stays memory-only so it cannot create a
+  competing durable cache. An IDB commit precedes every Jotai publication. IDB version 5 retains the
+  version-4 compound-key migration and adds a reload-safe retirement-intent barrier. Hydration
+  suppresses retiring identity evidence before Jotai; retained RecoveryRecords are cleanup-only and
+  never enter it.
 
 ### t3-env (`@t3-oss/env-core` latest)
 - `createEnv({ clientPrefix, client, server, runtimeEnv, emptyStringAsUndefined })`.
@@ -516,7 +537,9 @@ What the latest version of each tech requires the SKILL.md to reflect. These are
 - Async atoms integrate with React 19 `<Suspense>` and `use(promise)` natively — no extra `loadable` wrap required.
 - `atomWithStorage` accepts a custom storage adapter; `atomWithIDB` is built on top of this contract.
 - BroadcastChannel cross-tab sync is application code, not a Jotai feature — owned by the idb skill.
-- **Current/target boundary:** Jotai projects the current IDB-local seed state today. For future shared state it is the reactive and optimistic projection only; Firestore is authoritative and reconciliation commits through IDB before Jotai reflects remote acknowledgements or rejections. Full synchronization is not implemented yet.
+- **Current boundary:** Jotai projects IDB-local seed state and is the reactive/optimistic projection
+  for shared state. Firestore is authoritative, and reconciliation commits through IDB before Jotai
+  reflects remote acknowledgements or rejections.
 
 ### biome (Biome 2.x)
 - `biome.json` v2 schema; `biome migrate` upgrades from 1.x.

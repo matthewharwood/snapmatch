@@ -50,8 +50,12 @@ GitHub Pages compatibility is an optional layer on the same artifact.
 - The package is `nitro` (v3), not `nitropack` (v2). Imports come from `nitro` / `nitro/vite` / `nitro/storage` if you ever need them — but you generally won't, because TanStack Start mediates.
 - The Hosting deploy publishes one selected app per run. Keep the workflow selector and
   `firebase.json.hosting.public` aligned; fail before deploy if that artifact does not exist.
+- The default `firebase:deploy` is Hosting-only. Domain Rules/index deployment and
+  `VITE_FIREBASE_DOMAIN_SYNC_ENABLED=true` are separate, explicit owner-approved rollout actions;
+  never couple them to a static artifact publish.
 - Firebase Hosting is static infrastructure, not an application backend. Do not add Nitro server
   handlers or claim that Auth, App Check, or Firestore reconciliation exists because Hosting works.
+  Snapmatch's anonymous Auth/sync implementation is a separate browser boundary, not a Nitro feature.
 
 ## Patterns
 

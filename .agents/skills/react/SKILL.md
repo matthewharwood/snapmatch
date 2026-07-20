@@ -18,8 +18,12 @@ Entry point that routes React questions to the Compiler-rules sub-skill or the R
 ## Defers to
 - `react-compiler-rules` — anything about purity, memoization (or the absence of it), `useMemo`/`useCallback`/`React.memo`, render-time side channels, the Compiler audit.
 - `react-19-primitives` — anything about `use(promise)`, `useTransition`, `useDeferredValue`, `useOptimistic`, `useActionState`, `useFormStatus`, or `<Suspense>` API surface.
-- `jotai` — atoms, `useAtomValue`, `useSetAtom`, and the reactive projection over hydrated state. Today that includes the generated IDB-local sample; once the sync work lands, it also includes optimistic state reconciled from the IDB replica/outbox. The root `<Suspense>` + `use(idbHydrationPromise)` *integration* itself is owned by `idb`; `react-19-primitives` describes the API.
-- `idb` — for the snapmatch root hydration contract (`idbHydrationPromise`, root Suspense, debounced write-through, `BroadcastChannel`) and the future durable replica/outbox boundary.
+- `jotai` — atoms, `useAtomValue`, `useSetAtom`, and the reactive projection over hydrated state,
+  including local-only seed state and optimistic shared state reconciled from the IDB replica/outbox.
+  The root `<Suspense>` + `use(idbHydrationPromise)` integration itself is owned by `idb`;
+  `react-19-primitives` describes the API.
+- `idb` — for the Snapmatch root hydration contract (`idbHydrationPromise`, root Suspense,
+  debounced local-only write-through, `BroadcastChannel`) and durable replica/outbox boundary.
 - `tanstack-router-routing` — file-based routes, `createFileRoute`, route params, `Link`/`navigate`/`useRouter`.
 - `animejs` — animations and the never-in-render side-channel rule (`animejs` defers back here for the purity statement).
 - `react-doctor` — the upstream `npx react-doctor` CLI scanner (millionco/react-doctor). Owns *enforcement* of 60+ runtime-checked rules across state-and-effects, performance, architecture, bundle size, security, correctness, and accessibility — covering categories this skill, `react-compiler-rules`, and `react-19-primitives` never enumerate as prose. Triggered when finishing a feature or before commit; complementary to (not a substitute for) the in-skill rules.
@@ -27,7 +31,11 @@ Entry point that routes React questions to the Compiler-rules sub-skill or the R
 ## Snapmatch stack rules
 - Pillar 1 (Storybook-first) means: every React component file ships with a sibling story file. The router doesn't enforce this; the sub-skills assume it.
 - Pillar 2 (Zod-first types) means: every component declares its props as a `z.object` schema and infers the type via `z.infer`; runtime parsing is dev-only via `defineComponent(schema, fn)` (see `zod`).
-- Pillar 3 (remote-first, locally resilient state) distinguishes current code from the target architecture. The generated sample progress/settings state is still IDB-local and hydrates through one root promise. Once the owning sync issues land, Firestore is authoritative for committed shared state, remote records are Zod-validated and revision-reconciled into the IDB replica/outbox, and Jotai projects that state for React. Components never call Firestore directly or own durable state. Plain `useState` remains for ephemeral UI only; do not claim Auth, App Check, or the sync layer is implemented yet.
+- Pillar 3 (remote-first, locally resilient state) keeps sample progress/settings IDB-local through one
+  root promise. For shared state, Firestore is authoritative, remote records are Zod-validated and
+  revision-reconciled into the IDB replica/outbox, and Jotai publishes them for React only after IDB
+  commit. Components never call Firebase or own durable state. Plain `useState` remains for ephemeral
+  UI. Browser-session Auth/sync is implemented but production-disabled; App Check is not implied.
 - Pillar 4 (CLI-gate-first) means: a render-purity violation surfaces as a Compiler audit failure or a TS error and blocks `bun run check`. Fix at the source.
 - React 19 + Compiler are non-optional. Server components are not used (SPA-only); RSC syntax is wrong by definition for this repo.
 

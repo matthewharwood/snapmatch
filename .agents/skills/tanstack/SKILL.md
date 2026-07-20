@@ -29,7 +29,12 @@ Entry point that routes TanStack questions to the SPA-prerender sub-skill, the r
 ## Snapmatch stack rules
 - Pillar 1 (Storybook-first) means: route components are composed from smaller components built in Storybook first. The route file itself is the integration site, never the construction site.
 - Pillar 2 (Zod-first types) means: every route param and search param goes through a Zod schema (see `zod`). Hand-written param types are forbidden.
-- Pillar 3 (remote-first, locally resilient state) means routes read Jotai projections and dispatch validated commands; routes never call Firestore directly or own durable state. Today the generated progress/settings sample is IDB-local and hydrates through one root promise. Once the owning sync issues land, Firestore is authoritative for committed shared state, which is Zod-validated and revision-reconciled into the IDB replica/outbox before Jotai updates. Do not claim the sync layer, Auth, or App Check is implemented yet.
+- Pillar 3 (remote-first, locally resilient state) means routes read Jotai projections and dispatch
+  validated commands; routes never call Firestore directly or own durable state. Device settings and
+  sample progress remain IDB-local and hydrate through one root promise. Browser-session anonymous
+  Auth and the sync boundary run only after that local render; server-confirmed Firestore state is
+  Zod-validated and committed to the IDB replica/outbox before Jotai updates. Production domain sync
+  remains disabled, and App Check/trusted arbitration are not implied.
 - Pillar 4 (CLI-gate-first) means: a missing prerendered route, an unhandled async, or a server-function import surfaces as a build failure and blocks `bun run check`.
 - TanStack Start is in **SPA mode + full prerender** only. No `createServerFn`, no server loaders, no `routeRules` that imply an application server. Client Firestore subscriptions belong behind the state boundary; they do not change the static Firebase Hosting architecture.
 

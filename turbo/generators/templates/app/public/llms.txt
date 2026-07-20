@@ -4,14 +4,28 @@
 
 ## What this is
 
-{{name}} is scaffolded from the Snapmatch template as a full-prerender SPA. Firebase is disabled until the real app supplies validated public configuration. The template's sample state remains local IDB scaffolding.
+{{name}} is scaffolded from the Snapmatch template as a full-prerender SPA. Firebase and domain synchronization are disabled until the generated app supplies validated public configuration. State runtime and tests mirror the active app except `{{name}}` substitutions in the IDB database, replica-invalidation channel, session-claim storage key, and session-claim channel.
 
 ## Architecture (inherited from snapmatch)
 
 1. Storybook-first — every component ships with a sibling `*.stories.tsx`.
 2. Zod-first types — props, atom values, IDB records, env vars, and route params start as `z.object({...})`.
-3. Remote-first target — Firestore is committed authority, IDB is the durable replica/outbox, and Jotai is the optimistic projection after the domain synchronization issues land.
+3. Remote-first and locally resilient — Firestore is committed authority, IDB is the durable replica/outbox, and Jotai is published only after IDB commits.
 4. CLI-gate-first — `bun run check` is the single quality gate; any warning is a failure.
+
+## State runtime
+
+Firestore is committed authority. IDB version 4 owns the validated replica and tombstones under compound [namespaceKey, recordKey] keys, plus the command outbox, projection checkpoints, recovery evidence, and exact receipt reconciliation. Jotai derives World, session, lobby, Game, participant, phase, media, ballot, report, pending-command, and recovery state only after durable commits.
+
+The named-session runtime validates a display name, acquires anonymous Auth, resumes only a valid same-tab claim, rotates the newer duplicate to a fresh principal/PlayerSession/claim, queues create/heartbeat/abandon commands before network use, and enforces the 30-second heartbeat, 90-second lease, and 24-hour binding limits. Confirmed PlayerSession snapshots move the active pointer between lobby and Game namespaces; a stale local pointer cannot recreate remote membership.
+
+Accepted abandon, binding expiry, or principal loss scans every durable namespace store and retires the lobby plus historical Game lanes owned by that Auth/World/PlayerSession. Raw and hydrateable rows are removed; exactly one sanitized typed RecoveryRecord remains per retired namespace for one hour. Hydration deletes expired bounded evidence before publication, and a new session never hydrates or renders it.
+
+## Validation and rollout
+
+Generated apps must pass their mirrored unit tests and the disposable render check. They do not inherit Snapmatch Firebase project identifiers or production rollout status. Browser Playwright coverage remains subject to the repository's ASK-FIRST rule.
+
+The generated app must keep domain sync disabled until its owner supplies public Web SDK configuration, validates Rules/indexes and emulator convergence, and explicitly approves domain traffic.
 
 ## Stack
 
