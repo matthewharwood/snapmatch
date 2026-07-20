@@ -172,7 +172,9 @@ Hosting. `firebase:deploy:firestore` is intentionally separate and requires expl
 after emulator evidence and index review. `BASE_PATH` must be unset or `/` for Firebase Hosting.
 
 `.github/workflows/deploy.yml` remains an optional GitHub Pages mirror and defaults to `apps/web`;
-it is not the canonical production host.
+it is not the canonical production host. Unless the repository variable `PAGES_ENABLED` is exactly
+`true`, the workflow reports a notice and skips the mirror without failing the `main` push. Opt in
+only after enabling Pages with GitHub Actions as its publishing source in the repository settings.
 
 ## State ownership
 
