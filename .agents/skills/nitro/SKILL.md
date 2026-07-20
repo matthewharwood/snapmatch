@@ -1,37 +1,57 @@
 ---
 name: nitro
-description: "Nitro v3 in snapmatch — driven internally by TanStack Start, NOT via a standalone `nitro.config.ts`. Owns the GH Pages base-path env contract (`BASE_PATH`), the SPA-fallback `404.html`, the `.nojekyll` marker, and the prerender→`dist/client/` output. Triggers on: nitro, github_pages, BASE_PATH, baseURL, prerender, SPA fallback 404, .nojekyll, GH Pages deploy."
+description: "Nitro v3 in Snapmatch — driven internally by TanStack Start, with Firebase Hosting as the canonical static target for `apps/<app>/dist/client` at `BASE_PATH=/` and GitHub Pages as an optional mirror."
 license: MIT
 ---
 
-Owns the static-build contract that emits `apps/<app>/dist/client/` for upload to GitHub Pages. **There is no `apps/<app>/nitro.config.ts` file in snapmatch** — Nitro v3 is driven internally by TanStack Start's Vite plugin via `tanstackStart({ spa: …, prerender: … })`. This skill owns the GH-Pages-specific concerns layered on top.
+Owns the static-build contract that emits `apps/<app>/dist/client/` for Firebase Hosting. **There is
+no `apps/<app>/nitro.config.ts` file in Snapmatch** — Nitro v3 is driven internally by TanStack
+Start's Vite plugin via `tanstackStart({ spa: …, prerender: … })`. Firebase Hosting is canonical;
+GitHub Pages compatibility is an optional layer on the same artifact.
 
 ## When to invoke
-- Touching `.github/workflows/deploy.yml`, `apps/<app>/package.json`'s `build` script, or `apps/<app>/vite.config.ts`'s `base` resolution.
-- Adding or fixing the `BASE_PATH` env contract for project pages / user-org pages / custom domains.
+- Touching `firebase.json`, a deploy workflow, `apps/<app>/package.json`'s `build` script, or
+  `apps/<app>/vite.config.ts`'s `base` resolution.
+- Adding or fixing the canonical `BASE_PATH=/` contract or an optional Pages mirror base path.
 - Diagnosing a missing `404.html`, missing `.nojekyll`, or 404'd asset paths in the deployed site.
 - Deciding which app in the monorepo gets published.
 
 ## Owns
-- The `BASE_PATH` env contract — the single channel that drives Vite's `base` and therefore every emitted asset URL. Set canonically by `actions/configure-pages@v5`'s `base_path` output in CI.
-- The post-Vite-build steps that turn `dist/client/` into a GH-Pages-compliant payload: `cp dist/client/index.html dist/client/404.html` for the SPA fallback, `touch dist/client/.nojekyll` for the Jekyll opt-out marker.
-- The deploy workflow's `APP` selector — `inputs.app` (workflow_dispatch) → `vars.PAGES_APP` (repo var fallback) → `web` (default), feeding both the Turbo filter and the upload path.
+- The `BASE_PATH` env contract — Firebase Hosting builds at `/`; only an optional Pages mirror uses a
+  repository subpath.
+- Root `firebase.json` Hosting configuration, including `public: apps/<app>/dist/client` and the SPA
+  rewrite to `/index.html`.
+- Optional post-build Pages compatibility files: `404.html` and `.nojekyll`. Firebase Hosting does
+  not depend on either file.
+- The deploy workflow's app selector, Turbo filter, artifact verification, and Hosting deploy step.
 - The `prerender.failOnError: true` invariant — a missing prerender route fails CI (Pillar 4).
 
 ## Defers to
 - `tanstack-start-spa-prerender` (Wave 3, forward) — for the *application-level* SPA + prerender switch (`tanstackStart({ spa: { enabled: true, prerender: { outputPath: "/index" } }, prerender: { enabled: true, crawlLinks: true } })`).
 - `tanstack-router-pwa-deep-links` (Wave 3, forward) — for the Workbox navigation-fallback contract that resolves deep links offline against the prerendered shell.
 - `vite` — for `vite.config.ts`'s `resolveBase()` helper that consumes `BASE_PATH`.
+- `t3-env` — for public Firebase Web configuration and the build-time environment gate. Hosting CLI
+  credentials are not browser env.
 - `turborepo` — for `turbo run build --filter=@snapmatch/<app>` task ordering and the build cache.
 - `bun-runtime` — for invoking `bun run build` and `bun install --frozen-lockfile` in CI.
 
 ## Snapmatch stack rules
 - **There is no `apps/<app>/nitro.config.ts`.** TanStack Start's Vite plugin owns Nitro configuration. Don't introduce a standalone Nitro config — it duplicates and races with the framework-level config.
-- **The static artifact lives at `apps/<app>/dist/client/`, NOT `.output/public/`.** Vite writes there directly via TanStack Start's SPA + prerender pipeline. The `apps/<app>/package.json` `build` script is `vite build && cp dist/client/index.html dist/client/404.html && touch dist/client/.nojekyll` — that's the entire post-build contract.
+- **The static artifact lives at `apps/<app>/dist/client/`, NOT `.output/public/`.** Vite writes there
+  directly via TanStack Start's SPA + prerender pipeline. Root `firebase.json` must point Hosting at
+  this exact directory.
 - **Pillar 4 (CLI-gate-first):** the build is part of `bun run build` and any prerender error MUST fail the gate (`tanstackStart({ prerender: { failOnError: true } })`).
-- **The deploy workflow MUST drive `BASE_PATH` from `actions/configure-pages@v5`'s `base_path` output** — never hardcode `/snapmatch/` or any repo name. The output is `/<repo>` for project pages and `/` (or empty) for user-org pages and custom domains. `vite.config.ts`'s `resolveBase()` normalizes the trailing slash.
+- **Firebase Hosting is canonical and builds with `BASE_PATH=/`.** Hosting serves from a dedicated
+  domain root and its SPA rewrite handles deep links. Never build the canonical artifact with a
+  repository-name base path.
+- An optional GitHub Pages mirror may drive `BASE_PATH` from
+  `actions/configure-pages@v5`'s `base_path` output. That Pages value must never leak into the
+  Firebase Hosting build.
 - The package is `nitro` (v3), not `nitropack` (v2). Imports come from `nitro` / `nitro/vite` / `nitro/storage` if you ever need them — but you generally won't, because TanStack Start mediates.
-- The deploy workflow publishes ONE app per run. The selector is `inputs.app` (workflow_dispatch) → `vars.PAGES_APP` → `'web'`. To publish a different app, either trigger workflow_dispatch with `app: <name>` or set the `PAGES_APP` repo variable.
+- The Hosting deploy publishes one selected app per run. Keep the workflow selector and
+  `firebase.json.hosting.public` aligned; fail before deploy if that artifact does not exist.
+- Firebase Hosting is static infrastructure, not an application backend. Do not add Nitro server
+  handlers or claim that Auth, App Check, or Firestore reconciliation exists because Hosting works.
 
 ## Patterns
 
@@ -64,31 +84,38 @@ export default defineConfig(async ({ mode }) => {
   };
 });
 ```
-Local dev: `BASE_PATH` unset → `/`. CI: `BASE_PATH=/snapmatch` (project pages) → `/snapmatch/`. Custom domain: `BASE_PATH=/` (or unset) → `/`.
+Local dev and canonical Firebase Hosting: `BASE_PATH=/` (or unset) → `/`. An optional GitHub Pages
+mirror: `BASE_PATH=/snapmatch` → `/snapmatch/`.
 
 ### `apps/<app>/package.json` — build script
 ```json
 "build": "vite build && cp dist/client/index.html dist/client/404.html && touch dist/client/.nojekyll"
 ```
-The `cp` provides the SPA fallback GH Pages serves on any 404. The `touch .nojekyll` opts out of Jekyll's underscore-folder stripping (Vite emits `_metadata.json` and similar). Both are load-bearing.
+The `cp` and `.nojekyll` marker keep the same artifact compatible with an optional GitHub Pages
+mirror. Firebase Hosting ignores `.nojekyll` and uses the rewrite in `firebase.json`; neither file is
+load-bearing for the canonical target.
 
-### `.github/workflows/deploy.yml` — selector + base path + upload
+### Root `firebase.json` — canonical Hosting target
+```json
+{
+  "hosting": {
+    "public": "apps/web/dist/client",
+    "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+    "rewrites": [{ "source": "**", "destination": "/index.html" }]
+  }
+}
+```
+Use the selected app in place of `web`. The rewrite serves the SPA shell for a direct navigation;
+static asset files still win before the rewrite. Keep Firestore rules/index config in the same root
+Firebase configuration when Firestore is enabled.
+
+### Canonical Firebase Hosting build and deploy
 ```yaml
-on:
-  push: { branches: [main] }
-  workflow_dispatch:
-    inputs:
-      app:
-        description: "App to publish (folder name under apps/)"
-        required: false
-        default: web
-        type: string
-
 env:
-  APP: ${{ github.event.inputs.app || vars.PAGES_APP || 'web' }}
+  APP: web
 
 jobs:
-  build:
+  deploy:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -97,33 +124,29 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with: { bun-version-file: "package.json" }
 
-      - id: pages
-        uses: actions/configure-pages@v5
-
       - run: bun install --frozen-lockfile
       - run: bunx playwright install --with-deps chromium
-
-      # Pillar 4 — gate runs BEFORE the prod build, so we never deploy
-      # code that fails lint/types/unit/e2e. This is the only CI surface
-      # that runs on push to main; check.yml is PR-only.
       - run: bun run check
-
       - name: Build ${{ env.APP }}
         env:
-          BASE_PATH: ${{ steps.pages.outputs.base_path }}
+          BASE_PATH: /
         run: bun run build --filter=@snapmatch/${{ env.APP }}
-
-      - name: Verify SSG output
-        run: |
-          set -euo pipefail
-          dir="apps/${APP}/dist/client"
-          test -f "$dir/index.html" && test -f "$dir/404.html" && test -f "$dir/.nojekyll"
-
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: apps/${{ env.APP }}/dist/client
+      - run: test -f "apps/${APP}/dist/client/index.html"
+      - run: bunx firebase deploy --only hosting --project "${{ vars.FIREBASE_PROJECT_ID }}"
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/firebase-service-account.json
 ```
-The `actions/configure-pages@v5` step runs **before** the build so `BASE_PATH` is in scope. Its `base_path` output is GitHub's canonical answer — handles project pages, user-org pages, and custom domains without local logic. Use `upload-pages-artifact@v3` and `deploy-pages@v4` — older revs no longer pass the deploy gate.
+This is the contract, not a complete credential bootstrap: create the temporary credentials file from
+an encrypted CI secret (or use workload identity) in a preceding step and remove it afterward. Never
+commit service-account JSON, put it in `VITE_*`, or print it. A local authenticated Firebase CLI may
+deploy the same verified artifact. The project ID is public configuration; the credential is not.
+
+### Optional GitHub Pages mirror
+
+If the repository keeps a Pages mirror, run a separate build whose `BASE_PATH` comes from
+`actions/configure-pages@v5`, then upload `apps/<app>/dist/client` with
+`actions/upload-pages-artifact@v3` and deploy with `actions/deploy-pages@v4`. That workflow is
+secondary; it must not redefine the canonical artifact path or Firebase root-base contract.
 
 ### Add a route to the prerender list
 Crawled links from the home page are picked up automatically (`crawlLinks: true`). For routes the crawler can't reach (islands, dynamic links), pass them explicitly via TanStack Start's `prerender.routes`:
@@ -138,19 +161,26 @@ tanstackStart({
 });
 ```
 
-### Custom domain (no project base path)
-Set the custom domain in repo settings → Pages. `actions/configure-pages@v5` will then return an empty `base_path`, `BASE_PATH` is unset/empty in the build env, and `resolveBase()` returns `/`. No code change required.
+### Custom domain
+
+A Firebase Hosting custom domain still builds at `BASE_PATH=/`. Domain mapping is Hosting
+infrastructure and does not require application code changes.
 
 ## Anti-patterns
 - **Don't create `apps/<app>/nitro.config.ts`** — TanStack Start drives Nitro; a standalone config duplicates and races with framework-level config.
 - **Don't reference `.output/public`** — that's the upstream Nitro doc default, but TanStack Start's SPA mode writes to `dist/client/` instead. The deploy workflow uploads from `apps/<app>/dist/client/`, not `.output/public/`.
 - **Don't import from `nitropack`** — that's v2; v3 is `nitro` / `nitro/vite` / `nitro/storage`.
-- **Don't hardcode `/snapmatch/` (or any repo name) in `vite.config.ts`'s `base`.** The base must come from `BASE_PATH` so the workflow is portable across forks, renames, custom domains, and user-org pages.
-- **Don't omit the `cp index.html → 404.html` step** — without it, GH Pages serves its own ugly 404 on deep links instead of the SPA shell.
-- **Don't omit `touch .nojekyll`** — without it, Jekyll on Pages strips folders that start with `_` (Vite emits these) and the deploy silently breaks.
-- **Don't introduce `serverHandlers`, `routeRules.cache`, `routeRules.swr`, `routeRules.proxy`, or `useStorage`** — there is no server on GH Pages; these silently no-op or break the build.
+- **Don't hardcode `/snapmatch/` (or any repository name) into the canonical build.** Firebase Hosting
+  uses `BASE_PATH=/`; a Pages-only build may receive a dynamic subpath.
+- **Don't rely on `404.html` as Firebase's SPA fallback** — configure the Hosting rewrite to
+  `/index.html`. Keep `404.html` only for the optional Pages mirror.
+- **Don't introduce `serverHandlers`, `routeRules.cache`, `routeRules.swr`, `routeRules.proxy`, or
+  `useStorage`** — Firebase Hosting serves static files; these need a deliberately authorized server
+  runtime.
 - **Don't set `prerender.failOnError: false`** to make a build pass — the missing route is the bug, fix the route.
-- **Don't trust upstream Nitro doc YAML verbatim** — its `actions/upload-pages-artifact@v1` and `actions/deploy-pages@v1` revs are stale and fail the deploy gate. Use `@v3` / `@v4`.
+- **Don't commit Firebase CLI credentials or service-account JSON.** `.firebaserc`, `firebase.json`,
+  Firestore rules, indexes, and public web identifiers are configuration; credentials are not.
 
 ## Triggers on
-nitro, github_pages, BASE_PATH, baseURL, prerender, SPA fallback 404, .nojekyll, GH Pages deploy, dist/client, configure-pages, deploy-pages, upload-pages-artifact
+nitro, firebase hosting, firebase.json, github_pages, BASE_PATH, baseURL, prerender, SPA fallback,
+404.html, .nojekyll, dist/client, configure-pages, deploy-pages, upload-pages-artifact

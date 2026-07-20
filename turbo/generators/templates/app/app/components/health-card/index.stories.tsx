@@ -7,6 +7,7 @@ const meta = {
   component: HealthCard,
   tags: ["autodocs"],
   parameters: { layout: "centered" },
+  args: { checkFirestore: false },
 } satisfies Meta<typeof HealthCard>;
 
 export default meta;

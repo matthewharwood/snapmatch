@@ -1,6 +1,6 @@
 import {
-  type Progress,
-  ProgressSchema,
+  type GameProgress,
+  GameProgressSchema,
   SETTINGS_DEFAULT,
   SettingsSchema,
 } from "@snapmatch/schemas";
@@ -27,7 +27,11 @@ export const settingsAtom = atomWithIDB(
 //
 // For derived slices over a collection atom, use `selectAtom(coll, c => c.get(id))`
 // from `jotai/utils` — it's the right tool for that case and ships with core jotai.
-type ProgressAtom = WritableAtom<Progress, [Progress | ((prev: Progress) => Progress)], void>;
+type ProgressAtom = WritableAtom<
+  GameProgress,
+  [GameProgress | ((prev: GameProgress) => GameProgress)],
+  void
+>;
 
 const progressAtoms = new Map<string, ProgressAtom>();
 
@@ -35,10 +39,10 @@ export function getProgressAtom(id: string): ProgressAtom {
   let cached = progressAtoms.get(id);
   if (!cached) {
     cached = atomWithIDB(
-      ProgressSchema,
+      GameProgressSchema,
       (snapshot) => snapshot.progress.get(id),
       persistProgress,
-      ProgressSchema.parse({ id }),
+      GameProgressSchema.parse({ id }),
     );
     progressAtoms.set(id, cached);
   }

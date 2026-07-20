@@ -1,4 +1,4 @@
-import type { Progress, Settings } from "@snapmatch/schemas";
+import type { GameProgress, Settings } from "@snapmatch/schemas";
 
 import { getDB } from "./db";
 import type { StoreName } from "./hydration";
@@ -22,7 +22,7 @@ function schedule(key: string, run: () => Promise<void>): void {
   );
 }
 
-export function persistProgress(value: Progress): void {
+export function persistProgress(value: GameProgress): void {
   schedule(`progress:${value.id}`, async () => {
     const db = await getDB();
     await db.put("progress", value);

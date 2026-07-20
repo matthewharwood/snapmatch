@@ -17,11 +17,10 @@ type RollupOnWarn = NonNullable<RollupOptions["onwarn"]>;
 // `playwright-pwa-offline` tests stay `test.skip`'d and there is no service
 // worker on prod.
 
-// Base URL is driven by the BASE_PATH env var supplied by the deploy workflow
-// (sourced from `actions/configure-pages@v5`'s `base_path` output, which is
-// the canonical source for project pages / user-org pages / custom domains).
-// Local dev: unset → "/". Project pages: "/<repo>/". User-org or custom
-// domain: "/". Vite needs a trailing slash for non-root bases.
+// Firebase Hosting is canonical and serves from the domain root, so BASE_PATH
+// stays unset (or "/") there. The optional GitHub Pages mirror supplies
+// `actions/configure-pages@v5`'s base_path. Vite needs a trailing slash for
+// non-root bases.
 function resolveBase(): string {
   const raw = process.env.BASE_PATH;
   if (!raw || raw === "/") return "/";
@@ -34,6 +33,7 @@ function enableTanStackDevtools(): boolean {
 
 function manualChunks(id: string): string | undefined {
   if (!id.includes("node_modules")) return undefined;
+  if (id.includes("@firebase") || id.includes("/firebase/")) return "vendor-firebase";
   if (id.includes("@tanstack")) return "vendor-tanstack";
   if (id.includes("react")) return "vendor-react";
   if (id.includes("zod")) return "vendor-zod";

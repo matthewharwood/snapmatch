@@ -1,8 +1,10 @@
-import type { Progress, Settings } from "@snapmatch/schemas";
+import type { GameProgress, Settings } from "@snapmatch/schemas";
 import { type DBSchema, type IDBPDatabase, openDB } from "idb";
 
+import { migrateProgressV1toV2 } from "./migrations/v1-to-v2";
+
 export interface AppDB extends DBSchema {
-  progress: { key: string; value: Progress };
+  progress: { key: string; value: GameProgress };
   settings: { key: string; value: Settings };
 }
 
@@ -21,7 +23,7 @@ export function getDB(): Promise<IDBPDatabase<AppDB>> {
   }
   if (dbPromise) return dbPromise;
   dbPromise = openDB<AppDB>(DB_NAME, DB_VERSION, {
-    upgrade(db, oldVersion) {
+    upgrade(db, oldVersion, _newVersion, transaction) {
       // Cumulative migrations — every hop must run for users on older versions.
       // Equivalent to `switch(oldVersion)` with fall-through; the `<` form is
       // biome-clean and just as canonical.
@@ -30,7 +32,16 @@ export function getDB(): Promise<IDBPDatabase<AppDB>> {
       }
       if (oldVersion < 2) {
         const settings = db.createObjectStore("settings", { keyPath: "id" });
-        void settings.put({ id: "settings", theme: "light", reducedMotion: false });
+        void settings.put({
+          id: "settings",
+          theme: "light",
+          reducedMotion: false,
+          soundEnabled: true,
+        });
+        const progress = transaction.objectStore("progress");
+        void progress.getAll().then((rows) => {
+          for (const row of rows) void progress.put(migrateProgressV1toV2(row));
+        });
       }
     },
     blocked() {

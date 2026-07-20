@@ -15,8 +15,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       VITE_GAME_TITLE: ${{ vars.VITE_GAME_TITLE || 'Snapmatch' }}
-      VITE_SITE_URL: ${{ vars.VITE_SITE_URL || format('https://{0}.github.io/{1}/', github.repository_owner, github.event.repository.name) }}
-      VITE_SITE_DESCRIPTION: ${{ vars.VITE_SITE_DESCRIPTION || 'A local-first browser game deployed to GitHub Pages.' }}
+      VITE_SITE_URL: ${{ vars.VITE_SITE_URL || 'https://snapmatch-b9c4d.web.app/' }}
+      VITE_SITE_DESCRIPTION: ${{ vars.VITE_SITE_DESCRIPTION || 'Snapmatch is a live browser game deployed on Firebase Hosting.' }}
       VITE_OG_IMAGE: ${{ vars.VITE_OG_IMAGE }}
       VITE_AUTHOR_NAME: ${{ vars.VITE_AUTHOR_NAME }}
       VITE_AUTHOR_URL: ${{ vars.VITE_AUTHOR_URL }}
@@ -39,4 +39,3 @@ jobs:
             bunx playwright install --with-deps chromium
           fi
       - run: bun run check
-

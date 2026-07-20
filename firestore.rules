@@ -1,0 +1,22 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Bounded bootstrap proof only. The first browser may create one immutable
+    // server-timestamped document; all browsers may read that exact document.
+    // This is not an authentication or player-state authorization scheme.
+    match /connectionChecks/web {
+      allow get: if true;
+      allow list: if false;
+      allow create: if
+        request.resource.data.keys().hasAll(['createdAt']) &&
+        request.resource.data.keys().hasOnly(['createdAt']) &&
+        request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

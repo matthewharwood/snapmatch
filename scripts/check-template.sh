@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
-# Render the app generator into an ignored workspace and lint the result.
-# This catches syntax, formatting, and Biome regressions before they are copied
-# into a real game app. Type, SonarJS, and Playwright checks run once an app
-# workspace exists and its dependencies are installed.
+# Render the app through Turbo's real generator semantics, then lint and
+# typecheck the result. This catches Handlebars rendering defects before they
+# are copied into a real game app.
 set -euo pipefail
 
-TEMPLATE_SRC="turbo/generators/templates/app"
 DEST="apps/test-project"
 
 cleanup() {
@@ -15,24 +13,12 @@ cleanup() {
 trap cleanup EXIT
 
 rm -rf "$DEST"
-mkdir -p apps
-cp -R "$TEMPLATE_SRC" "$DEST"
-
-find "$DEST" -type f \( \
-  -name '*.ts' -o -name '*.tsx' -o -name '*.js' -o -name '*.mjs' \
-  -o -name '*.json' -o -name '*.jsonc' -o -name '*.html' -o -name '*.svg' \
-  -o -name '*.txt' -o -name '.env' -o -name '.env.example' \
-\) -print0 | while IFS= read -r -d '' file; do
-  bun -e '
-    const fs = require("fs");
-    const path = process.argv[1];
-    let source = fs.readFileSync(path, "utf8");
-    source = source.replaceAll("{{name}}", "test-project")
-      .replaceAll("{{{{raw}}}}", "")
-      .replaceAll("{{{{/raw}}}}", "");
-    fs.writeFileSync(path, source);
-  ' "$file"
-done
+bunx turbo gen app --args test-project
 
 bun x biome ci --vcs-use-ignore-file=false "$DEST"
-
+if [[ ! -d apps/web/node_modules ]]; then
+  echo "error: apps/web dependencies are missing; run bun install first" >&2
+  exit 1
+fi
+ln -s ../web/node_modules "$DEST/node_modules"
+bun x tsgo --noEmit -p "$DEST/tsconfig.json"

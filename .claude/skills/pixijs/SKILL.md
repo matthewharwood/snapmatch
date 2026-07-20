@@ -12,17 +12,18 @@ PixiJS is **first-party** in snapmatch at `pixi.js@^8.18.1` for any canvas-based
 
 The canonical lifecycle wrapper is **`usePixiApp(canvasRef, setup, deps)`** in `apps/<name>/app/canvas/use-pixi-app.ts`:
 
-- Owns async `Application.init({ canvas, resizeTo, preference: "webgl", autoStart: !reducedMotion })`.
+- Owns async `Application.init({ canvas, resizeTo, preference: "webgl", autoStart: options.autoStart ?? !reducedMotion })`.
 - Calls the user `setup(app, { reducedMotion })` callback once init resolves; the callback registers children and Ticker tasks and may return a cleanup function.
 - Tears down on unmount via `app.destroy(true, { children: true, texture: true })`, with cancellation that survives StrictMode double-mount.
 - Detects `prefers-reduced-motion: reduce` once at mount and passes it to `setup`; callers must skip Ticker registration when true (static frames still render).
+- Static scenes that only update on resize or pointer input should pass `autoStart: false` and call `app.render()` from those handlers.
 - React owns the `<canvas>` DOM node; Pixi only paints into it. The wrapping component renders `<canvas ref={canvasRef}>` inside a sized container.
 
 **Pillar mapping (same constraints as the rest of the stack):**
 
 - **Pillar 1 (Storybook-first)** — every Pixi-wrapping component ships with a sibling `*.stories.tsx` and a Playwright story spec.
 - **Pillar 2 (Zod-first types)** — Pixi-wrapping component props are still `z.object` schemas wrapped by `defineComponent`. Pixi-internal types (`Texture`, `Container`, etc.) are runtime-only and don't need Zod validation.
-- **Pillar 3 (IDB-first state)** — game state (progress, score, settings) stays in `atomWithIDB`. Pixi `DisplayObject`s **never** own data; they read derived values via refs the React component updates from atom subscriptions.
+- **Pillar 3 (remote-first, locally resilient state)** — Pixi `DisplayObject`s never own durable data and Pixi code never calls Firestore or IDB. Today the generated progress/settings sample is IDB-local and reaches Pixi as Jotai-derived values through React-managed refs. Once the owning sync issues land, authoritative Firestore snapshots are Zod-validated and revision-reconciled into the IDB replica/outbox before Jotai updates those refs; local commands travel back through Jotai and the state boundary. Do not claim the sync layer, Auth, or App Check is implemented yet.
 - **Pillar 4 (CLI-gate-first)** — Pixi component story specs run in the Playwright `storybook` project under headless Chromium. WebGL via SwiftShader is reliable; the default `preference: "webgl"` in `usePixiApp` keeps tests deterministic.
 
 Seed example: `apps/example-game/app/components/pixi-canvas-demo/` (and the same in the generator template) — a rotating square that demonstrates Ticker registration, reduced-motion short-circuit, and the canvas-ref-as-Pixi-canvas pattern.

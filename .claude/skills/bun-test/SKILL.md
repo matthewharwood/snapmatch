@@ -1,6 +1,6 @@
 ---
 name: bun-test
-description: Bun 1.3.13 unit-test runner for snapmatch — pure-logic tests (atom reducers, IDB migration logic, Zod edge cases, parsers) using `bun:test` matchers, mocks, and snapshots. Anything that touches a real DOM or IndexedDB belongs in Playwright. Triggers on: bun test, bun:test, bun matcher, bun mock, bun snapshot, bun coverage, bun watch test, unit test.
+description: "Bun 1.3.13 unit-test runner for snapmatch — pure-logic tests (atom reducers, IDB migration logic, Zod edge cases, parsers) using `bun:test` matchers, mocks, and snapshots. Anything that touches a real DOM or IndexedDB belongs in Playwright. Triggers on: bun test, bun:test, bun matcher, bun mock, bun snapshot, bun coverage, bun watch test, unit test."
 license: MIT
 ---
 
@@ -23,7 +23,7 @@ Sub-skill of `bun`. Owns the unit-test layer that runs as the fourth stage of `b
 ## Snapmatch stack rules
 - Pillar 4 (CLI-gate-first) means: `bun test` exits non-zero if any test fails, and runs ahead of Playwright in `bun run check`. Faster feedback first.
 - Pillar 2 (Zod-first types) means: every schema-validating function gets a unit test for the *invalid-input* path, not just the happy path. `safeParse` returning `success: false` is testable here without a browser.
-- Pillar 3 (IDB-first state) means: the *logic* of an IDB migration (the function that transforms an old record into a new one) is unit-tested here; the *integration* (real `openDB`, real upgrade) is Playwright.
+- Pillar 3 means: unit-test pure IDB migration logic here for the current local progress/settings seed. As shared state lands, pure command validation, revision reconciliation, acknowledgement/rejection, and outbox transition logic also belong here. Real IndexedDB, Firestore listeners or Rules, and IDB-to-Jotai convergence remain browser/emulator integration tests; do not claim that remote choreography exists merely because its pure functions have tests.
 
 ## Patterns
 

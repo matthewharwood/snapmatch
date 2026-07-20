@@ -30,9 +30,9 @@ bun-debug.log
 bun-pm-debug.log
 
 # Env
-# Committed: .env, .env.example, .env.development, .env.production.
-# Every value is a `VITE_*` and ships in the JS bundle — public by design.
-# NEVER put a real secret in ANY .env* file. If you need one, GitHub Pages is the wrong target.
+# Committed: reviewed .env, .env.example, .env.development, .env.production.
+# Every committed value is a `VITE_*` and ships in the JS bundle — public by design.
+# NEVER put a real secret in ANY .env* file.
 .env.local
 .env.*.local
 .envrc
@@ -58,6 +58,19 @@ secrets.yml
 credentials.json
 service-account*.json
 firebase-adminsdk-*.json
+application_default_credentials.json
+.runtimeconfig.json
+credentials/
+secrets/
+
+# Firebase CLI, Emulator Suite, and local export state
+.firebase/
+.firebase-emulator-data/
+firebase-export-*/
+firebase-debug.log*
+firestore-debug.log*
+ui-debug.log*
+.gcloud/
 
 # Bun: text bun.lock is committed; the older binary form is not
 bun.lockb

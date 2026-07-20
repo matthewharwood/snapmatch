@@ -24,13 +24,15 @@ const TanStackDevtools =
         return {
           default: () => (
             <Host
-              config={{{{raw}}}}{{ position: "bottom-right" }}{{{{/raw}}}}
+              config={TANSTACK_DEVTOOLS_CONFIG}
               plugins={[{ name: "TanStack Router", render: <TanStackRouterDevtoolsPanel /> }]}
             />
           ),
         };
       })
     : null;
+
+const TANSTACK_DEVTOOLS_CONFIG = { position: "bottom-right" } as const;
 
 function HydrateThenRender({ children }: { children: ReactNode }): ReactNode {
   // Pillar 3 — exactly one root <Suspense> + use(idbHydrationPromise).

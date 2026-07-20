@@ -5,7 +5,7 @@ import type { PlopTypes } from "@turbo/gen";
 //
 // Usage:
 //   bun gen:app                   # interactive
-//   turbo gen app -- --args name=test-project
+//   bunx turbo gen app --args test-project
 export default function generator(plop: PlopTypes.NodePlopAPI): void {
   plop.setGenerator("app", {
     description: "Scaffold a new Snapmatch app under apps/<name>",

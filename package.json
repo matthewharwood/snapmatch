@@ -17,20 +17,25 @@
     "build": "bun scripts/run-app-task.ts build",
     "dev": "turbo run dev --filter=$(bun scripts/resolve-app-filter.ts)",
     "biome:watch": "biome check --write --watch .",
+    "firebase:emulators": "firebase emulators:start --only firestore,hosting --project demo-snapmatch",
+    "firebase:deploy": "firebase deploy --only firestore --project snapmatch-b9c4d && firebase deploy --only hosting --project snapmatch-b9c4d",
+    "firebase:deploy:firestore": "firebase deploy --only firestore --project snapmatch-b9c4d",
+    "firebase:deploy:hosting": "firebase deploy --only hosting --project snapmatch-b9c4d",
     "gen:app": "turbo gen app",
     "prepare": "bash scripts/install-hooks.sh"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.4.0",
+    "@dreamsicle.io/stylelint-config-tailwindcss": "^1.0.0",
     "@snapmatch/biome-config": "workspace:*",
     "@snapmatch/stylelint-config": "workspace:*",
     "@snapmatch/tsconfig": "workspace:*",
-    "@dreamsicle.io/stylelint-config-tailwindcss": "^1.0.0",
     "@turbo/gen": "^2.9.0",
+    "@typescript/native-preview": "^7.0.0-dev.20260426.1",
     "chokidar-cli": "^3.0.0",
+    "firebase-tools": "^15.24.0",
     "stylelint": "^16.0.0",
     "stylelint-config-standard": "^36.0.0",
-    "turbo": "^2.5.0",
-    "@typescript/native-preview": "^7.0.0-dev.20260426.1"
+    "turbo": "^2.5.0"
   }
 }

@@ -1,6 +1,6 @@
 ---
 name: bun
-description: Router skill for Bun 1.3.13 in snapmatch — pins the runtime via `packageManager` and dispatches to a sub-skill (runtime, test, package manager) based on the question. Triggers on: bun, bun 1.3.13, packageManager, which bun, bun overview.
+description: "Router skill for Bun 1.3.13 in snapmatch — pins the runtime via `packageManager` and dispatches to a sub-skill (runtime, test, package manager) based on the question. Triggers on: bun, bun 1.3.13, packageManager, which bun, bun overview."
 license: MIT
 ---
 
@@ -22,7 +22,7 @@ Entry point that routes Bun questions to the right sub-skill (runtime, test runn
 
 ## Snapmatch stack rules
 - Pillar 4 (CLI-gate-first) means: every script in `package.json` is invoked as `bun run <name>` and must be reachable through Turbo — no direct `npx`/`pnpm`/`npm` invocations slip in.
-- Pillar 3 (IDB-first state) is unaffected at the Bun layer (state lives in the browser), but Bun is what runs the migration unit tests in `bun test`.
+- Pillar 3 is unaffected at the Bun layer: the generated progress/settings seed is still local IDB state, while future shared state will be Firestore-authoritative with an IDB replica/outbox and a Jotai projection. Bun runs the pure migration, command, and reconciliation tests as those layers are implemented; this routing skill does not imply that remote synchronization exists today.
 - The `packageManager` pin is load-bearing: a contributor on a different Bun version will get reproducible installs only if this field is honored by `corepack`/CI.
 
 ## Patterns

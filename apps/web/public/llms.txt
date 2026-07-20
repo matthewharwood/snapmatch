@@ -1,0 +1,22 @@
+# Snapmatch Web
+
+> A static TanStack Start game on Firebase Hosting with a browser-only Firestore boundary.
+
+## What this is
+
+The active Snapmatch app is a full-prerender SPA served from `apps/web/dist/client`. Firestore currently owns only the immutable `connectionChecks/web` connectivity sentinel; game state synchronization is not implemented yet.
+
+## Architecture (inherited from snapmatch)
+
+1. Storybook-first — every component ships with a sibling `*.stories.tsx`.
+2. Zod-first types — props, atom values, IDB records, env vars, and route params start as `z.object({...})`.
+3. Remote-first target — Firestore is committed authority, IDB is the durable replica/outbox, and Jotai is the optimistic projection.
+4. CLI-gate-first — `bun run check` is the single quality gate; any warning is a failure.
+
+## Stack
+
+Bun 1.3.13 • TypeScript 7 • TanStack Start • React 19 + Compiler • Firebase 12 • Firestore • Jotai • idb • Zod 4 • Tailwind v4 • anime.js v4 • PixiJS v8 • LiteRT.js 2.5.
+
+## Documentation
+
+See the parent monorepo's AGENTS.md and README.md for the architecture and operator guide.

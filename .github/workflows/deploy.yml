@@ -8,7 +8,7 @@ on:
       app:
         description: "App to publish (folder name under apps/)"
         required: false
-        default: snapmatch
+        default: web
         type: string
 
 permissions:
@@ -21,7 +21,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  APP: ${{ github.event.inputs.app || vars.PAGES_APP || 'snapmatch' }}
+  APP: ${{ github.event.inputs.app || vars.PAGES_APP || 'web' }}
 
 jobs:
   prepare:
@@ -46,7 +46,7 @@ jobs:
     env:
       VITE_GAME_TITLE: ${{ vars.VITE_GAME_TITLE || 'Snapmatch' }}
       VITE_SITE_URL: ${{ vars.VITE_SITE_URL || format('https://{0}.github.io/{1}/', github.repository_owner, github.event.repository.name) }}
-      VITE_SITE_DESCRIPTION: ${{ vars.VITE_SITE_DESCRIPTION || 'A local-first browser game deployed to GitHub Pages.' }}
+      VITE_SITE_DESCRIPTION: ${{ vars.VITE_SITE_DESCRIPTION || 'Snapmatch browser game on the optional GitHub Pages mirror.' }}
       VITE_OG_IMAGE: ${{ vars.VITE_OG_IMAGE }}
       VITE_AUTHOR_NAME: ${{ vars.VITE_AUTHOR_NAME }}
       VITE_AUTHOR_URL: ${{ vars.VITE_AUTHOR_URL }}

@@ -1,6 +1,6 @@
 import {
-  type Progress,
-  ProgressSchema,
+  type GameProgress,
+  GameProgressSchema,
   SETTINGS_DEFAULT,
   type Settings,
   SettingsSchema,
@@ -9,7 +9,7 @@ import {
 import { getDB } from "./db";
 
 export type HydratedState = {
-  progress: ReadonlyMap<string, Progress>;
+  progress: ReadonlyMap<string, GameProgress>;
   settings: Settings;
 };
 
@@ -35,9 +35,9 @@ export const idbHydrationPromise: Promise<HydratedState> = (async () => {
     db.getAll("progress"),
     db.get("settings", "settings"),
   ]);
-  const progress = new Map<string, Progress>();
+  const progress = new Map<string, GameProgress>();
   for (const raw of rawProgress) {
-    const parsed = ProgressSchema.safeParse(raw);
+    const parsed = GameProgressSchema.safeParse(raw);
     if (parsed.success) progress.set(parsed.data.id, parsed.data);
   }
   const settings = SettingsSchema.parse(rawSettings ?? SETTINGS_DEFAULT);

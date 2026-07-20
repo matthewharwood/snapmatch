@@ -12,6 +12,7 @@ import { PixiCanvasDemoPropsSchema } from "./schema";
 // the `<canvas>` ref is what `usePixiApp` hands to `Application.init({ canvas })`.
 export const PixiCanvasDemo = defineComponent(PixiCanvasDemoPropsSchema, (props) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const canvasStyle = { width: props.width, height: props.height };
 
   usePixiApp(
     canvasRef,
@@ -36,7 +37,7 @@ export const PixiCanvasDemo = defineComponent(PixiCanvasDemoPropsSchema, (props)
     <div
       data-test="pixi-canvas-demo"
       className="rounded-card bg-brand-900 p-2 shadow-md"
-      style={{{{raw}}}}{{ width: props.width, height: props.height }}{{{{/raw}}}}
+      style={canvasStyle}
     >
       <canvas
         ref={canvasRef}
