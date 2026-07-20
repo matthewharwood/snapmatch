@@ -24,8 +24,13 @@ for candidate in "${required_ignored_paths[@]}"; do
   fi
 done
 
-forbidden_tracked="$({ git ls-files | rg \
-  '(^|/)(\.idea|\.firebase|\.firebase-emulator-data|credentials|secrets)(/|$)|(^|/)(service-account[^/]*|firebase-adminsdk-[^/]*|application_default_credentials|credentials)\.json$|\.(pem|key|p12|pfx)$' || true; })"
+if command -v rg >/dev/null 2>&1; then
+  forbidden_tracked="$({ git ls-files | rg \
+    '(^|/)(\.idea|\.firebase|\.firebase-emulator-data|credentials|secrets)(/|$)|(^|/)(service-account[^/]*|firebase-adminsdk-[^/]*|application_default_credentials|credentials)\.json$|\.(pem|key|p12|pfx)$' || true; })"
+else
+  forbidden_tracked="$({ git ls-files | grep -E \
+    '(^|/)(\.idea|\.firebase|\.firebase-emulator-data|credentials|secrets)(/|$)|(^|/)(service-account[^/]*|firebase-adminsdk-[^/]*|application_default_credentials|credentials)\.json$|\.(pem|key|p12|pfx)$' || true; })"
+fi
 
 if [[ -n "$forbidden_tracked" ]]; then
   echo "forbidden local or credential material is tracked:" >&2
