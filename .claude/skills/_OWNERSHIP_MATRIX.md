@@ -18,7 +18,7 @@ The collection uses **narrow** skills for focused technologies and **broad** rou
 | stylelint | narrow | — | Stylelint config with the Tailwind plugin for `.css`, `--max-warnings 0`, CLI watcher (the source of truth, not the IDE), and the rule that Stylelint owns CSS exclusively. | stylelint, stylelintrc, stylelint tailwind, stylelint css, stylelint watch, stylelint plugin, max-warnings |
 | animejs | narrow | — | anime.js v4 named-import API (`createTimeline`, `createAnimatable`, `createDraggable`, `createScope`, `stagger`, `utils`), the `useAnime(ref, params, deps)` hook, and `prefers-reduced-motion` short-circuiting. | anime.js, animejs, anime v4, createTimeline, createAnimatable, createScope, createDraggable, useAnime, prefers-reduced-motion, anime utils |
 | turborepo | narrow | — | `turbo.json` task graph, `dependsOn`, cache keys, workspace topology for `apps/example-game` + `packages/*`, and orchestration of every `bun run` script. | turbo, turborepo, turbo.json, turbo task, turbo cache, dependsOn, turbo pipeline, workspace orchestration |
-| nitro | narrow | — | Nitro v3 driven internally by TanStack Start (no standalone `nitro.config.ts`); owns the static `dist/client/` artifact consumed canonically by Firebase Hosting, plus the optional GitHub Pages `BASE_PATH`, `404.html`, and `.nojekyll` compatibility path. | nitro, firebase hosting, firebase.json, github_pages, BASE_PATH, baseURL, prerender, SPA fallback 404, .nojekyll, GH Pages deploy |
+| nitro | narrow | — | Nitro v3 driven internally by TanStack Start (no standalone `nitro.config.ts`); owns the static `dist/client/` artifact, Firebase Hosting release/failure proof, exact-remote-main validation, live static/sentinel smoke, and the isolated optional Pages path. | nitro, firebase hosting, firebase deploy, deployment failed, deploy check, exact main deploy, hosting smoke, firebase.json, github_pages, PAGES_ENABLED, BASE_PATH, configure-pages |
 | node | narrow | — | Node 25 install via `.nvmrc` only (the single source of truth — no `.tool-versions`, no `volta` block in package.json), and the rule that Node is **only** for tooling — never a runtime target. Routes questions about asdf/Volta to the "we don't use these" callout. | node 25, node version, .nvmrc, .tool-versions, volta, asdf, node tooling, node toolchain |
 | ts | narrow | — | TypeScript 7 strict config, `tsconfig` bases in `packages/tsconfig`, `tsgo --noEmit` gate behavior, and the "no hand-written type when a Zod schema exists" rule. | typescript 7, ts strict, tsconfig, tsgo --noEmit, ts compiler, isolatedDeclarations, ts project references |
 | tailwind | narrow | — | Tailwind v4 install via Vite plugin, `@theme` design tokens, `@import "tailwindcss"`, and the single shared Vite config consumed by the app and Storybook. | tailwind, tailwind v4, tailwindcss, @theme, @import "tailwindcss", tailwind vite plugin, design tokens |
@@ -119,7 +119,7 @@ Resolution rule: **producer owns the API surface; consumer owns the integration 
 ### TanStack ↔ Nitro (SPA + prerender + static-host artifact)
 - Owner: tanstack-start-spa-prerender
 - Defers to owner: nitro
-- Rationale: TanStack Start configures Nitro under the hood. The SPA+prerender sub-skill owns the **app-level decision** ("SPA mode, full prerender, no server functions"); nitro owns the build artifact and static-host wiring. Firebase Hosting is canonical and serves `dist/client/` with an SPA rewrite; the `github_pages` preset, repository `BASE_PATH`, `404.html`, and `.nojekyll` path remain optional compatibility behavior.
+- Rationale: TanStack Start configures Nitro under the hood. The SPA+prerender sub-skill owns the **app-level decision** ("SPA mode, full prerender, no server functions"); nitro owns the build artifact, static-host wiring, provider-specific failure diagnosis, and release proof. Firebase Hosting is canonical and serves `dist/client/` with an SPA rewrite. The separate `optional-github-pages` workflow injects its own `BASE_PATH` and remains disabled until `PAGES_ENABLED=true`; it never proves a Firebase release.
 
 ### TanStack ↔ React (router vs framework boundary)
 - Owner per surface: tanstack-router-routing owns routing APIs; react-19-primitives owns React-level concurrency and `<Suspense>` boundaries used inside route components.
@@ -567,7 +567,8 @@ What the latest version of each tech requires the SKILL.md to reflect. These are
 
 ### nitro (Nitro v3)
 - The canonical static artifact is `dist/client/`; Firebase Hosting serves it at `BASE_PATH=/` with a catch-all rewrite to `/index.html`.
-- GitHub Pages remains optional: `defineNitroConfig({ preset: "github_pages", baseURL: "/snapmatch/", prerender: { routes: [...] } })`, plus the Pages-specific `404.html` and `.nojekyll` compatibility files.
+- GitHub Pages remains optional and separate: its workflow injects the reviewed `BASE_PATH`, retains `404.html` and `.nojekyll`, and may reach Pages actions only after the exact `PAGES_ENABLED=true` opt-in. Do not add a standalone Nitro config or auto-enable Pages.
+- Deployment evidence is provider-specific. Diagnose the exact workflow/job/SHA first; release Firebase Hosting only from a clean worktree at freshly fetched `origin/main`, then verify the canonical URL and read-only connectivity sentinel in a real browser.
 - v3 prerender uses the new crawl algorithm; pass explicit route arrays for islands the crawler can't reach.
 - Static-only output; no `serverHandlers`, no `nitroApp` runtime in this project.
 
@@ -607,7 +608,7 @@ What the latest version of each tech requires the SKILL.md to reflect. These are
 - `@tanstack/react-start` with Vite plugin; `ssr: false` configured to mean "no runtime SSR" while still allowing build-time prerender.
 - File-based routing in `app/routes/`; `createFileRoute` per file.
 - `validateSearch` and route-param parsers accept Zod schemas directly.
-- Nitro is the build engine; prerender every route into `dist/client/`. Firebase Hosting is canonical; configure the `github_pages` preset and repository `baseURL` only when publishing the optional Pages mirror.
+- Nitro is the build engine; prerender every route into `dist/client/`. Firebase Hosting is canonical; inject a repository `BASE_PATH` only inside the gated optional Pages build.
 - No server functions, no server loaders, no `createServerFn` — would silently introduce a server dep on a static target.
 
 ### storybook (Storybook 10 with Vite builder)

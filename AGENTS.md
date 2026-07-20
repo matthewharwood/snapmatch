@@ -125,7 +125,9 @@ drain; restart replays from the oldest page, and exact immutable receipts provid
 
 `bun run check` is the full release gate and `bun run check:fast` is the pre-push gate. Any warning is
 a failure. Do not bypass lint, type, test, build, offline, or dead-code failures with blanket ignores
-or skipped tests.
+or skipped tests. Both gates run `scripts/check-deployment-policy.sh`; do not remove the exact
+`PAGES_ENABLED=true` guard, let a Pages job bypass its gated build, or couple Firestore to the
+default Hosting deploy.
 
 ## Architecture rules
 
@@ -136,6 +138,9 @@ or skipped tests.
 - Honor `prefers-reduced-motion` in every animation and Pixi ticker.
 - Generated apps are static SPAs. Do not add server functions, server loaders, or runtime server code.
 - Firebase Hosting serves `apps/web/dist/client` with `BASE_PATH=/`; Firestore access is browser-only.
+- `.github/workflows/deploy.yml` is the `optional-github-pages` mirror, not Firebase deployment
+  automation. Diagnose deploy reports from the exact workflow, job, step, event, and SHA before
+  naming the failed provider. A green or skipped Pages run never proves Firebase Hosting is live.
 - Keep Firebase Web config in validated public `VITE_*` values. Never expose Admin/service-account
   credentials, private keys, `FIREBASE_TOKEN`, or server secrets to the browser.
 - Keep `firebase.json`, `.firebaserc`, `firestore.rules`, and `firestore.indexes.json` authoritative in
@@ -220,12 +225,22 @@ fails with a helpful message when no app exists or several apps exist without an
 Ask the feature owner before adding or materially changing Playwright coverage so the test tier,
 state fixture, selectors, network mode, and assertions are deliberate.
 
+## Deployment evidence
+
+Release production only from a clean worktree at the freshly fetched `origin/main` SHA. Require the
+PR's full check, record the full merged SHA, run the Hosting-only deploy, and then load
+`https://snapmatch-b9c4d.web.app/` in a real browser. Deployment is proven only when Firebase reports
+the Hosting release, the canonical URL returns HTTP 200 with the Snapmatch title, the read-only
+`connectionChecks/web` marker renders, and the page has no runtime errors. Report missing evidence
+as unverified. Never deploy Firestore Rules/indexes as part of this release proof.
+
 ## Commands
 
 ```bash
 bun run gen:app       # scaffold apps/<name>
 bun run dev           # run the selected app and its watch tasks
 bun run build         # build all current app workspaces
+bash scripts/check-deployment-policy.sh # enforce Hosting/Pages isolation
 bun run check:fast    # local/pre-push gate
 bun run check         # full release gate
 bun run firebase:emulators         # local Auth + Firestore + Hosting (requires Java 21)

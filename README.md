@@ -176,6 +176,15 @@ it is not the canonical production host. Unless the repository variable `PAGES_E
 `true`, the workflow reports a notice and skips the mirror without failing the `main` push. Opt in
 only after enabling Pages with GitHub Actions as its publishing source in the repository settings.
 
+For a production release, first pass the PR's full check and merge it. Fetch `origin/main`, record
+its full SHA, and deploy from a clean worktree detached at that exact commit with
+`bun run firebase:deploy:hosting`. Then load `https://snapmatch-b9c4d.web.app/` in a real browser and
+verify HTTP 200, the Snapmatch title, the read-only Firestore connectivity marker, and no page
+errors. Keep these as separate proofs: a merge, a Firebase CLI release, and a live-site smoke are not
+interchangeable. The optional Pages workflow—whether successful, failed, or skipped—is never
+evidence that Firebase Hosting was released. `bun run check` and `bun run check:fast` enforce this
+provider isolation through `scripts/check-deployment-policy.sh`.
+
 ## State ownership
 
 Firestore is canonical for committed, active shared World/PlayerSession/Game state. IndexedDB is

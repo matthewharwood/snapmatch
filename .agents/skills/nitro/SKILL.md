@@ -1,7 +1,6 @@
 ---
 name: nitro
-description: "Nitro v3 in Snapmatch — driven internally by TanStack Start, with Firebase Hosting as the canonical static target for `apps/<app>/dist/client` at `BASE_PATH=/` and GitHub Pages as an optional mirror."
-license: MIT
+description: "Own the Snapmatch static release contract: Nitro v3 through TanStack Start, Firebase Hosting from the selected app's `dist/client` at `BASE_PATH=/`, optional GitHub Pages isolation, deployment-failure diagnosis, exact-`origin/main` release verification, and live Hosting smoke checks. Use for Firebase deploys, red deployment checks, `configure-pages` failures, hosting verification, and static artifact or base-path changes."
 ---
 
 Owns the static-build contract that emits `apps/<app>/dist/client/` for Firebase Hosting. **There is
@@ -12,6 +11,8 @@ GitHub Pages compatibility is an optional layer on the same artifact.
 ## When to invoke
 - Touching `firebase.json`, a deploy workflow, `apps/<app>/package.json`'s `build` script, or
   `apps/<app>/vite.config.ts`'s `base` resolution.
+- Diagnosing any reported deployment failure or red deploy-related GitHub check.
+- Publishing an exact `origin/main` commit to Firebase Hosting or proving what is live afterward.
 - Adding or fixing the canonical `BASE_PATH=/` contract or an optional Pages mirror base path.
 - Diagnosing a missing `404.html`, missing `.nojekyll`, or 404'd asset paths in the deployed site.
 - Deciding which app in the monorepo gets published.
@@ -23,7 +24,10 @@ GitHub Pages compatibility is an optional layer on the same artifact.
   rewrite to `/index.html`.
 - Optional post-build Pages compatibility files: `404.html` and `.nojekyll`. Firebase Hosting does
   not depend on either file.
-- The deploy workflow's app selector, Turbo filter, artifact verification, and Hosting deploy step.
+- Deployment-status classification across PR CI, the optional Pages mirror, and Firebase Hosting.
+- The canonical Hosting release proof chain: exact remote-main SHA, clean checkout, Hosting-only CLI
+  release, and read-only smoke against the canonical URL.
+- The optional Pages workflow's selector, opt-in gate, Turbo filter, and artifact verification.
 - The `prerender.failOnError: true` invariant — a missing prerender route fails CI (Pillar 4).
 
 ## Defers to
@@ -47,6 +51,9 @@ GitHub Pages compatibility is an optional layer on the same artifact.
 - An optional GitHub Pages mirror may drive `BASE_PATH` from
   `actions/configure-pages@v5`'s `base_path` output. That Pages value must never leak into the
   Firebase Hosting build.
+- **There is no Firebase Hosting deploy workflow under `.github/workflows/` today.**
+  `.github/workflows/deploy.yml` is named `optional-github-pages` and cannot prove that Firebase was
+  deployed. A green skipped Pages run proves only that its opt-in guard worked.
 - The optional Pages workflow runs only when the repository variable `PAGES_ENABLED` is exactly
   `true`, after Pages is configured with GitHub Actions as its publishing source. Otherwise it skips
   cleanly and must not fail a `main` push. Do not set `enablement: true` with the default
@@ -61,6 +68,46 @@ GitHub Pages compatibility is an optional layer on the same artifact.
 - Firebase Hosting is static infrastructure, not an application backend. Do not add Nitro server
   handlers or claim that Auth, App Check, or Firestore reconciliation exists because Hosting works.
   Snapmatch's anonymous Auth/sync implementation is a separate browser boundary, not a Nitro feature.
+
+## Deployment failure triage
+
+Do not rerun or modify anything until the failing system is identified.
+
+1. Record the run URL, workflow name, event, exact commit SHA, failing job, failing step, and exact
+   error. A red check labeled “deploy” is not enough evidence.
+2. Classify the failure independently:
+   - `ci` is the pull-request release gate.
+   - `optional-github-pages` is the secondary mirror.
+   - Firebase Hosting is evidenced by Firebase CLI/release output and the canonical Hosting URL.
+3. Inspect job dependencies and skipped jobs. A successful prepare job with skipped Pages build and
+   deploy jobs is the correct result when `PAGES_ENABLED` is not exactly `true`; it is not a
+   Firebase release.
+4. Treat `actions/configure-pages@v5` returning a Pages-site 404 as Pages configuration evidence.
+   Do not report Firebase Hosting as failed, and do not set `enablement: true` with the default
+   `GITHUB_TOKEN`. Configure Pages with GitHub Actions as its publishing source before opting in.
+5. Fix the smallest owning surface, run `bash scripts/check-deployment-policy.sh`, and require the
+   normal PR gate before merging.
+
+## Canonical release proof
+
+For a production release, keep four proofs separate: green PR CI, the merged remote-main SHA,
+successful Firebase Hosting CLI output, and a live canonical-site smoke. Missing evidence is
+“unverified,” not success.
+
+1. Wait for the PR's full `bun run check` workflow to pass, then merge.
+2. Fetch `origin/main`, record its full SHA, and use a clean temporary worktree detached at that
+   exact SHA. Never switch or clean a user worktree with unrelated changes.
+3. Confirm `HEAD` equals the freshly fetched `origin/main`, run `bun install --frozen-lockfile`, and
+   run `bun run check`. When diagnosing stale build output, force the selected app's Turbo build
+   instead of accepting cached logs as the only build evidence.
+4. Run `bun run firebase:deploy:hosting`. The `firebase.json` predeploy hook builds the app; accept
+   the release only when the command exits zero and Firebase reports the Hosting version released.
+   Never substitute the Firestore deploy command.
+5. Load the canonical `https://snapmatch-b9c4d.web.app/` URL in a real browser and verify HTTP 200,
+   the Snapmatch title, the read-only `connectionChecks/web` connectivity marker, and no page
+   errors. Keep this smoke read-only; production domain writes remain rollout-gated.
+6. Report the full SHA, PR/check links, Firebase Hosting URL, and each proof separately. An optional
+   Pages result—green, red, or skipped—is never canonical Hosting evidence.
 
 ## Patterns
 
@@ -119,43 +166,29 @@ static asset files still win before the rewrite. Keep Firestore rules/index conf
 Firebase configuration when Firestore is enabled.
 
 ### Canonical Firebase Hosting build and deploy
-```yaml
-env:
-  APP: web
 
-jobs:
-  deploy:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version-file: ".nvmrc" }
-      - uses: oven-sh/setup-bun@v2
-        with: { bun-version-file: "package.json" }
+There is currently no automated Firebase deploy workflow. From the clean worktree pinned to the
+freshly fetched `origin/main` SHA, use the repository-owned commands:
 
-      - run: bun install --frozen-lockfile
-      - run: bunx playwright install --with-deps chromium
-      - run: bun run check
-      - name: Build ${{ env.APP }}
-        env:
-          BASE_PATH: /
-        run: bun run build --filter=@snapmatch/${{ env.APP }}
-      - run: test -f "apps/${APP}/dist/client/index.html"
-      - run: bunx firebase deploy --only hosting --project "${{ vars.FIREBASE_PROJECT_ID }}"
-        env:
-          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/firebase-service-account.json
+```bash
+bun install --frozen-lockfile
+bun run check
+bun run firebase:deploy:hosting
 ```
-This is the contract, not a complete credential bootstrap: create the temporary credentials file from
-an encrypted CI secret (or use workload identity) in a preceding step and remove it afterward. Never
-commit service-account JSON, put it in `VITE_*`, or print it. A local authenticated Firebase CLI may
-deploy the same verified artifact. The project ID is public configuration; the credential is not.
+
+The last command is Hosting-only and runs the production build through Firebase's predeploy hook.
+Local Firebase CLI authentication is operator state; never commit or print service-account JSON,
+private keys, refresh tokens, or `FIREBASE_TOKEN`. The Firebase project ID and browser Web config
+are public identifiers, not credentials.
 
 ### Optional GitHub Pages mirror
 
 If the repository keeps a Pages mirror, run a separate build whose `BASE_PATH` comes from
 `actions/configure-pages@v5`, then upload `apps/<app>/dist/client` with
 `actions/upload-pages-artifact@v3` and deploy with `actions/deploy-pages@v4`. That workflow is
-secondary; it must not redefine the canonical artifact path or Firebase root-base contract.
+secondary; it must not redefine the canonical artifact path or Firebase root-base contract. Keep
+the whole build/deploy chain behind `PAGES_ENABLED=true`; disabled Pages must leave prepare green and
+skip both downstream jobs.
 
 ### Add a route to the prerender list
 Crawled links from the home page are picked up automatically (`crawlLinks: true`). For routes the crawler can't reach (islands, dynamic links), pass them explicitly via TanStack Start's `prerender.routes`:
@@ -187,9 +220,17 @@ infrastructure and does not require application code changes.
   `useStorage`** — Firebase Hosting serves static files; these need a deliberately authorized server
   runtime.
 - **Don't set `prerender.failOnError: false`** to make a build pass — the missing route is the bug, fix the route.
+- **Don't call a Pages failure a Firebase deployment failure.** Identify the workflow, job, step,
+  event, and SHA first.
+- **Don't treat a local branch named `main`, a green/skipped Pages run, or Firebase CLI exit alone as
+  complete release proof.** Pin the freshly fetched `origin/main` SHA and verify the canonical site.
+- **Don't add `enablement: true`, a PAT, or an app token merely to silence `configure-pages` 404s.**
+  Pages is optional; configure it explicitly before setting `PAGES_ENABLED=true`.
 - **Don't commit Firebase CLI credentials or service-account JSON.** `.firebaserc`, `firebase.json`,
   Firestore rules, indexes, and public web identifiers are configuration; credentials are not.
 
 ## Triggers on
-nitro, firebase hosting, firebase.json, github_pages, BASE_PATH, baseURL, prerender, SPA fallback,
-404.html, .nojekyll, dist/client, configure-pages, deploy-pages, upload-pages-artifact
+nitro, firebase hosting, firebase deploy, deployment failed, deploy check, live deployment, exact
+main deploy, hosting smoke, firebase.json, github_pages, PAGES_ENABLED, BASE_PATH, baseURL,
+prerender, SPA fallback, 404.html, .nojekyll, dist/client, configure-pages, deploy-pages,
+upload-pages-artifact
