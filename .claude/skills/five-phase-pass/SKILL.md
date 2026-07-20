@@ -1,6 +1,6 @@
 ---
 name: five-phase-pass
-description: "Propagate a foundational Snapmatch change through the current app, generator template, rendered-template validation, root platform configuration, documentation, and a final cross-surface audit."
+description: "Propagate a foundational Snapmatch app, remote-state, Firebase Hosting, or deployment-policy change through the current app, generator template, rendered-template validation, root platform configuration, owning skills/docs, and a final cross-surface release audit."
 ---
 
 # Five-phase pass
@@ -27,7 +27,8 @@ Update root-owned platform files in the same phase when the convention needs the
 audit `firebase.json`, `.firebaserc`, `firestore.rules`, `firestore.indexes.json`, root scripts,
 `.gitignore`, and CI/deploy workflows. Firebase Hosting is the canonical static target and must serve
 the selected app's `apps/<app>/dist/client` artifact at `BASE_PATH=/`; GitHub Pages may remain an
-optional secondary mirror.
+optional secondary mirror. Keep the entire Pages build/deploy chain behind the exact
+`PAGES_ENABLED=true` opt-in, and keep `scripts/check-deployment-policy.sh` wired into both CLI gates.
 
 ## Phase 3 — rendered template
 
@@ -57,6 +58,10 @@ real workspace set.
 
 Update the README, AGENTS.md, and the focused skill that owns the changed convention. Examples must
 use `apps/<name>` or a clearly generic sample app and the `@snapmatch/*` scope.
+
+For Hosting or deployment changes, update `nitro`, its ownership-matrix entry, and both `.agents`
+and `.claude` mirrors. State explicitly that `.github/workflows/deploy.yml` is the optional Pages
+mirror, not Firebase deployment automation, and preserve the exact-main release proof protocol.
 
 For remote-state changes, audit at least the `t3-env`, `idb`, `jotai`, `nitro`, and
 `five-phase-pass` skills and their mirrors. State what is implemented separately from what is live in
@@ -97,9 +102,15 @@ assertions; report the actual rerun instead of assuming those counts. A Hosting 
 approval to deploy domain Rules/indexes or enable domain traffic. Then run the appropriate gate:
 
 ```bash
+bash scripts/check-deployment-policy.sh
 bun run check:fast
 bun run check
 ```
+
+When the task includes landing or deployment, do not collapse evidence across systems. Require the
+PR gate, record the freshly fetched `origin/main` SHA, deploy Hosting-only from a clean worktree at
+that exact SHA, and smoke the canonical Firebase URL in a real browser. A successful or skipped
+`optional-github-pages` run is never evidence that Firebase Hosting was released.
 
 Report any intentionally app-only or template-only differences. Do not copy game rules or content
 into the reusable template merely to make trees identical. App-specific public Firebase project
