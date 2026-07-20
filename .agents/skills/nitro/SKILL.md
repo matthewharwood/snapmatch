@@ -47,6 +47,11 @@ GitHub Pages compatibility is an optional layer on the same artifact.
 - An optional GitHub Pages mirror may drive `BASE_PATH` from
   `actions/configure-pages@v5`'s `base_path` output. That Pages value must never leak into the
   Firebase Hosting build.
+- The optional Pages workflow runs only when the repository variable `PAGES_ENABLED` is exactly
+  `true`, after Pages is configured with GitHub Actions as its publishing source. Otherwise it skips
+  cleanly and must not fail a `main` push. Do not set `enablement: true` with the default
+  `GITHUB_TOKEN`—the action requires a separate token with repository/Pages administration
+  permission for enablement.
 - The package is `nitro` (v3), not `nitropack` (v2). Imports come from `nitro` / `nitro/vite` / `nitro/storage` if you ever need them — but you generally won't, because TanStack Start mediates.
 - The Hosting deploy publishes one selected app per run. Keep the workflow selector and
   `firebase.json.hosting.public` aligned; fail before deploy if that artifact does not exist.

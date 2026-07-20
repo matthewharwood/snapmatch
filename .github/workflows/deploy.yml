@@ -1,4 +1,4 @@
-name: deploy
+name: optional-github-pages
 
 on:
   push:
@@ -28,6 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       app_exists: ${{ steps.app.outputs.exists }}
+      pages_enabled: ${{ steps.pages.outputs.enabled }}
     steps:
       - uses: actions/checkout@v4
       - id: app
@@ -38,10 +39,22 @@ jobs:
             echo "exists=false" >> "$GITHUB_OUTPUT"
             echo "apps/${APP} does not exist yet; skipping deployment."
           fi
+      - id: pages
+        name: Check optional GitHub Pages opt-in
+        if: steps.app.outputs.exists == 'true'
+        env:
+          PAGES_ENABLED: ${{ vars.PAGES_ENABLED }}
+        run: |
+          if [ "$PAGES_ENABLED" = "true" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::PAGES_ENABLED is not true; skipping the optional GitHub Pages mirror. Firebase Hosting remains canonical."
+          fi
 
   build:
     needs: prepare
-    if: needs.prepare.outputs.app_exists == 'true'
+    if: needs.prepare.outputs.app_exists == 'true' && needs.prepare.outputs.pages_enabled == 'true'
     runs-on: ubuntu-latest
     env:
       VITE_GAME_TITLE: ${{ vars.VITE_GAME_TITLE || 'Snapmatch' }}
