@@ -90,10 +90,13 @@ describe("display name and session identity", () => {
       lastSeenAt: resolvedAt(1_000),
       leaseExpiresAt: resolvedAt(91_000),
       expiresAt: null,
-      purgeAt: null,
+      purgeAt: resolvedAt(10_000 + PURGE_DELAY_MS),
       mediaReadiness: "permission-needed",
     };
     expect(PlayerSessionSchema.safeParse(lobby).success).toBe(true);
+    expect(PlayerSessionSchema.safeParse({ ...lobby, purgeAt: resolvedAt(91_000) }).success).toBe(
+      false,
+    );
     expect(PlayerSessionSchema.safeParse({ ...lobby, authUid: binding.authUid }).success).toBe(
       false,
     );
@@ -125,7 +128,7 @@ describe("participant, media, and Game invariants", () => {
     disconnectedAt: null,
     disconnectGraceEndsAt: null,
     expiresAt: null,
-    purgeAt: null,
+    purgeAt: resolvedAt(60_000 + PURGE_DELAY_MS),
   };
 
   test("represents frozen audience eligibility without making media consent a prerequisite", () => {
@@ -160,6 +163,9 @@ describe("participant, media, and Game invariants", () => {
       disconnectGraceEndsAt: resolvedAt(20_000),
     };
     expect(ParticipantSchema.safeParse(audience).success).toBe(true);
+    expect(ParticipantSchema.safeParse({ ...audience, purgeAt: resolvedAt(20_000) }).success).toBe(
+      false,
+    );
     expect(
       ParticipantSchema.safeParse({
         ...audience,
@@ -190,7 +196,10 @@ describe("participant, media, and Game invariants", () => {
         preparationEndsAt: resolvedAt(6_001),
       }).success,
     ).toBe(false);
-    expect(GameSchema.safeParse({ ...loading, participantCount: 17 }).success).toBe(false);
+    expect(GameSchema.safeParse({ ...loading, participantCount: 9 }).success).toBe(false);
+    expect(GameSchema.safeParse({ ...loading, pendingEndsAt: resolvedAt(60_001) }).success).toBe(
+      false,
+    );
     expect(
       GameSchema.safeParse({
         ...loading,

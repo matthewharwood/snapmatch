@@ -53,6 +53,10 @@ does not own Firestore transport or the domain conflict reducer.
 - Remote ingress order is strict: **Firestore snapshot → Zod parse → atomic IDB replica write → Jotai
   reconciliation**. Invalid remote data never reaches the committed replica or Jotai; only bounded,
   typed quarantine evidence may be retained in IDB.
+- An invite deep link is exact remote ingress, not a component-owned shortcut. The repository reads
+  the addressed Game document, parses it with Zod, commits the lobby replica and sync checkpoint in
+  one IDB transaction, and only then reconciles Jotai. The invite route may request that operation
+  through the application facade; it never writes the fetched Game directly to an atom.
 - Local egress persists a validated command and projection checkpoint atomically in IDB first. Only
   after commit is the optimistic view published to Jotai. A network loop reads the outbox outside any
   IDB transaction, writes Firestore, then records the exact acknowledgement/rejection and reconciles
@@ -78,6 +82,15 @@ does not own Firestore transport or the domain conflict reducer.
   non-rendered RecoveryRecord for one hour. A pass attempts every owned namespace even if one
   fails. The version-5 retirement intent is removed only after all succeed; reload and replacement
   bootstrap drain unfinished intents before acquiring a new principal.
+- First arrival creates a UUID PlayerSession and derives its `PLAYER.#####` display label. The
+  resumable same-tab claim is browser-cached before shared state renders; the public session still
+  reaches Firestore only through the durable session-command choreography. A direct invite arrival
+  uses the same identity bootstrap before exact Game hydration.
+- Active PlayerSession, Game, Participant, and Vote replicas carry their server-scheduled, non-null
+  `purgeAt`. Pending Games also carry the authoritative 60-second `pendingEndsAt`. IDB may render
+  those records only while their logical deadline/state is valid; TTL timing is never treated as
+  activity or membership evidence. A terminal snapshot resets `purgeAt` to exactly one hour after
+  its logical end.
 - Pillar 2 (Zod-first types) means: every record's TS type is `z.infer<typeof RecordSchema>` (see `zod`). The `upgrade` callback re-parses old rows against the new schema and treats parse failure as data loss to surface (not silently swallow).
 - Pillar 4 (CLI-gate-first) means: a Zod parse failure during hydration or a thrown migration in dev surfaces in the browser console and blocks `bun run dev`. Migration *transforms* are unit-tested in `bun test`; the real upgrade path belongs in owner-approved Playwright coverage and is not currently covered (`playwright-app-tests`, forward).
 - The service worker never touches IDB. IDB is application code.
@@ -128,6 +141,9 @@ payload, creation time, status, and retry metadata. The authoritative acknowledg
 decides whether to confirm, rebase, or reject the optimistic projection; IDB merely stores the facts.
 Create/join establishment commands use the same durable transaction, but their prospective Game
 namespace is sender-only and must not be published to Jotai before confirmed membership.
+The room model is bounded to eight participants (two performers and at most six audience), and
+join/start admission cannot be accepted at or beyond the Game's authoritative 60-second
+`pendingEndsAt`; leave/abort cleanup remains valid afterward.
 
 ### Current local-only singleton open with typed schema, version, and lifecycle callbacks
 ```ts

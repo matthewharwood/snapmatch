@@ -28,6 +28,10 @@ function hasExactPurgeDelay(
   return timestampMilliseconds(purgeAt) - timestampMilliseconds(expiresAt) === PURGE_DELAY_MS;
 }
 
+export const MAX_GAME_PARTICIPANTS = 8;
+export const MAX_GAME_AUDIENCE = MAX_GAME_PARTICIPANTS - 2;
+export const PENDING_GAME_DURATION_MS = 60_000;
+
 export const WorldStatusSchema = z.enum(["open", "paused", "draining"]);
 export type WorldStatus = z.infer<typeof WorldStatusSchema>;
 
@@ -124,7 +128,7 @@ const ActivePlayerSessionBaseShape = {
   lastSeenAt: ResolvedTimestampSchema,
   leaseExpiresAt: ResolvedTimestampSchema,
   expiresAt: z.null(),
-  purgeAt: z.null(),
+  purgeAt: ResolvedTimestampSchema,
   revision: RevisionSchema,
   mediaReadiness: MediaReadinessSchema,
 } as const;
@@ -249,6 +253,12 @@ export const PlayerSessionSchema = z
           path: ["purgeAt"],
         });
       }
+    } else if (timestampMilliseconds(session.purgeAt) <= leaseExpiresAt) {
+      context.addIssue({
+        code: "custom",
+        message: "Active session cleanup must remain later than its presence lease",
+        path: ["purgeAt"],
+      });
     }
   });
 export type PlayerSession = z.infer<typeof PlayerSessionSchema>;
@@ -277,7 +287,7 @@ const ParticipantBaseShape = {
   disconnectedAt: ResolvedTimestampSchema.nullable(),
   disconnectGraceEndsAt: ResolvedTimestampSchema.nullable(),
   expiresAt: ResolvedTimestampSchema.nullable(),
-  purgeAt: ResolvedTimestampSchema.nullable(),
+  purgeAt: ResolvedTimestampSchema,
 } as const;
 
 export const PerformerParticipantSchema = z
@@ -325,21 +335,31 @@ export const ParticipantSchema = z
         path: ["disconnectGraceEndsAt"],
       });
     }
-    if ((participant.expiresAt === null) !== (participant.purgeAt === null)) {
-      context.addIssue({
-        code: "custom",
-        message: "expiresAt and purgeAt resolve together",
-        path: ["purgeAt"],
-      });
-    }
     if (
       participant.expiresAt !== null &&
-      participant.purgeAt !== null &&
       !hasExactPurgeDelay(participant.expiresAt, participant.purgeAt)
     ) {
       context.addIssue({
         code: "custom",
         message: "purgeAt must be exactly one hour after expiresAt",
+        path: ["purgeAt"],
+      });
+    }
+    const latestActiveTimestamp = Math.max(
+      timestampMilliseconds(participant.joinedAt),
+      participant.readyAt === null ? 0 : timestampMilliseconds(participant.readyAt),
+      participant.disconnectedAt === null ? 0 : timestampMilliseconds(participant.disconnectedAt),
+      participant.disconnectGraceEndsAt === null
+        ? 0
+        : timestampMilliseconds(participant.disconnectGraceEndsAt),
+    );
+    if (
+      participant.expiresAt === null &&
+      timestampMilliseconds(participant.purgeAt) <= latestActiveTimestamp
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "Active participant cleanup must remain later than its latest lifecycle event",
         path: ["purgeAt"],
       });
     }
@@ -499,10 +519,13 @@ export const MatchReportSchema = z
     votingWindowId: VotingWindowIdSchema,
     leftPerformer: ReportPerformerSnapshotSchema,
     rightPerformer: ReportPerformerSnapshotSchema,
-    eligibleAudienceCount: z.int().min(0).max(14),
-    connectedAudienceCount: z.int().min(0).max(14),
-    receivedBallotCount: z.int().min(0).max(14),
-    sumPositionMilli: z.int().min(0).max(14_000),
+    eligibleAudienceCount: z.int().min(0).max(MAX_GAME_AUDIENCE),
+    connectedAudienceCount: z.int().min(0).max(MAX_GAME_AUDIENCE),
+    receivedBallotCount: z.int().min(0).max(MAX_GAME_AUDIENCE),
+    sumPositionMilli: z
+      .int()
+      .min(0)
+      .max(MAX_GAME_AUDIENCE * 1_000),
     leftScore: RationalScoreSchema.nullable(),
     rightScore: RationalScoreSchema.nullable(),
     outcome: MatchOutcomeSchema,
@@ -590,6 +613,7 @@ export const GameEndReasonSchema = z.enum([
   "creator-left",
   "loading-failed",
   "participant-disconnected",
+  "pending-expired",
   "session-abandoned",
 ]);
 export type GameEndReason = z.infer<typeof GameEndReasonSchema>;
@@ -603,15 +627,16 @@ const GameBaseShape = {
   coordinatorSessionId: PlayerSessionIdSchema,
   leftPerformerSessionId: PlayerSessionIdSchema,
   rightPerformerSessionId: PlayerSessionIdSchema.nullable(),
-  participantCount: z.int().min(1).max(16),
-  audienceCount: z.int().min(0).max(14),
+  participantCount: z.int().min(1).max(MAX_GAME_PARTICIPANTS),
+  audienceCount: z.int().min(0).max(MAX_GAME_AUDIENCE),
   catalogVersion: CatalogVersionSchema,
   createdAt: ResolvedTimestampSchema,
+  pendingEndsAt: ResolvedTimestampSchema,
   updatedAt: ResolvedTimestampSchema,
   endedAt: ResolvedTimestampSchema.nullable(),
   returnToLobbyAt: ResolvedTimestampSchema.nullable(),
   expiresAt: ResolvedTimestampSchema.nullable(),
-  purgeAt: ResolvedTimestampSchema.nullable(),
+  purgeAt: ResolvedTimestampSchema,
   endReason: GameEndReasonSchema.nullable(),
   lastAcceptedCommandId: CommandIdSchema.nullable(),
 } as const;
@@ -793,6 +818,16 @@ export const GameSchema = z
         path: ["updatedAt"],
       });
     }
+    if (
+      timestampMilliseconds(game.pendingEndsAt) - timestampMilliseconds(game.createdAt) !==
+      PENDING_GAME_DURATION_MS
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "Pending admission must last exactly sixty seconds",
+        path: ["pendingEndsAt"],
+      });
+    }
     if (game.status !== "pending") {
       if (
         timestampMilliseconds(game.preparationEndsAt) -
@@ -828,15 +863,9 @@ export const GameSchema = z
       }
     }
 
-    const expiryFields = [
-      game.endedAt,
-      game.returnToLobbyAt,
-      game.expiresAt,
-      game.purgeAt,
-      game.endReason,
-    ];
-    const isActive = expiryFields.every((field) => field === null);
-    const isEnded = expiryFields.every((field) => field !== null);
+    const terminalFields = [game.endedAt, game.returnToLobbyAt, game.expiresAt, game.endReason];
+    const isActive = terminalFields.every((field) => field === null);
+    const isEnded = terminalFields.every((field) => field !== null);
     if (!isActive && !isEnded) {
       context.addIssue({
         code: "custom",
@@ -848,8 +877,7 @@ export const GameSchema = z
       isEnded &&
       game.endedAt !== null &&
       game.returnToLobbyAt !== null &&
-      game.expiresAt !== null &&
-      game.purgeAt !== null
+      game.expiresAt !== null
     ) {
       const endedAt = timestampMilliseconds(game.endedAt);
       if (
@@ -870,6 +898,17 @@ export const GameSchema = z
           path: ["phase"],
         });
       }
+    }
+    if (
+      isActive &&
+      timestampMilliseconds(game.purgeAt) <=
+        Math.max(timestampMilliseconds(game.pendingEndsAt), timestampMilliseconds(game.updatedAt))
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "Active Game cleanup must remain later than its deadline and latest update",
+        path: ["purgeAt"],
+      });
     }
   });
 export type Game = z.infer<typeof GameSchema>;

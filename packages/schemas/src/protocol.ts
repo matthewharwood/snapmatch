@@ -6,6 +6,7 @@ import {
   GamePhaseNameSchema,
   GameSchema,
   GameStatusSchema,
+  MAX_GAME_AUDIENCE,
   MatchOutcomeSchema,
   MatchReportSchema,
   ParticipantMediaConsentSchema,
@@ -69,7 +70,7 @@ export const VoteSchema = z
     submittedAt: ResolvedTimestampSchema,
     updatedAt: ResolvedTimestampSchema,
     expiresAt: ResolvedTimestampSchema.nullable(),
-    purgeAt: ResolvedTimestampSchema.nullable(),
+    purgeAt: ResolvedTimestampSchema,
   })
   .strict()
   .superRefine((vote, context) => {
@@ -80,21 +81,20 @@ export const VoteSchema = z
         path: ["updatedAt"],
       });
     }
-    if ((vote.expiresAt === null) !== (vote.purgeAt === null)) {
+    if (vote.expiresAt !== null && !hasExactPurgeDelay(vote.expiresAt, vote.purgeAt)) {
       context.addIssue({
         code: "custom",
-        message: "Vote expiry and purge fields resolve together",
+        message: "purgeAt must be exactly one hour after expiresAt",
         path: ["purgeAt"],
       });
     }
     if (
-      vote.expiresAt !== null &&
-      vote.purgeAt !== null &&
-      !hasExactPurgeDelay(vote.expiresAt, vote.purgeAt)
+      vote.expiresAt === null &&
+      timestampMilliseconds(vote.purgeAt) <= timestampMilliseconds(vote.updatedAt)
     ) {
       context.addIssue({
         code: "custom",
-        message: "purgeAt must be exactly one hour after expiresAt",
+        message: "Active Vote cleanup must remain later than its latest update",
         path: ["purgeAt"],
       });
     }
@@ -103,8 +103,11 @@ export type Vote = z.infer<typeof VoteSchema>;
 
 export const VoteAggregateSchema = z
   .object({
-    receivedBallotCount: z.int().min(0).max(14),
-    sumPositionMilli: z.int().min(0).max(14_000),
+    receivedBallotCount: z.int().min(0).max(MAX_GAME_AUDIENCE),
+    sumPositionMilli: z
+      .int()
+      .min(0)
+      .max(MAX_GAME_AUDIENCE * 1_000),
     leftScore: RationalScoreSchema.nullable(),
     rightScore: RationalScoreSchema.nullable(),
     outcome: MatchOutcomeSchema,
@@ -409,8 +412,8 @@ export const CloseVoteAndPublishReportCommandSchema = z
     payload: z
       .object({
         votingWindowId: VotingWindowIdSchema,
-        eligibleAudienceCount: z.int().min(0).max(14),
-        connectedAudienceCount: z.int().min(0).max(14),
+        eligibleAudienceCount: z.int().min(0).max(MAX_GAME_AUDIENCE),
+        connectedAudienceCount: z.int().min(0).max(MAX_GAME_AUDIENCE),
       })
       .strict(),
   })
@@ -426,7 +429,7 @@ export const AbortGameCommandSchema = z
     payload: z
       .object({
         participantSessionId: PlayerSessionIdSchema,
-        reason: z.enum(["disconnect-grace-expired", "loading-failed"]),
+        reason: z.enum(["disconnect-grace-expired", "loading-failed", "pending-expired"]),
         votingWindowId: VotingWindowIdSchema.nullable(),
       })
       .strict(),
@@ -528,11 +531,12 @@ export const CommandSchema = z
     }
     if (
       command.kind === "abort-game" &&
-      (command.payload.reason === "loading-failed") !== (command.payload.votingWindowId === null)
+      (command.payload.reason !== "disconnect-grace-expired") !==
+        (command.payload.votingWindowId === null)
     ) {
       context.addIssue({
         code: "custom",
-        message: "Disconnect aborts require a no-contest window; loading failure does not",
+        message: "Disconnect aborts require a no-contest window; terminal cleanup does not",
         path: ["payload", "votingWindowId"],
       });
     }

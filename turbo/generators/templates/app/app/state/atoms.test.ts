@@ -6,6 +6,7 @@ import {
   DEFAULT_WORLD,
   GameSchema,
   PlayerSessionSchema,
+  PURGE_DELAY_MS,
 } from "@snapmatch/schemas";
 import { createStore } from "jotai";
 
@@ -25,6 +26,7 @@ import {
   selectOwnedSessionPointerRefresh,
   syncLifecycleAtom,
   syncSummaryAtom,
+  uiClockEpochMillisecondsAtom,
 } from "./atoms";
 import { DurableNamespaceStateSchema } from "./storage-schema";
 
@@ -118,11 +120,12 @@ const PENDING_GAME = GameSchema.parse({
   mediaPolicy: null,
   report: null,
   createdAt: resolvedAt(0),
+  pendingEndsAt: resolvedAt(60_000),
   updatedAt: resolvedAt(0),
   endedAt: null,
   returnToLobbyAt: null,
   expiresAt: null,
-  purgeAt: null,
+  purgeAt: resolvedAt(60_000 + PURGE_DELAY_MS),
   endReason: null,
   lastAcceptedCommandId: null,
 });
@@ -136,7 +139,7 @@ const PLAYER_SESSION = PlayerSessionSchema.parse({
   lastSeenAt: resolvedAt(0),
   leaseExpiresAt: resolvedAt(90_000),
   expiresAt: null,
-  purgeAt: null,
+  purgeAt: resolvedAt(24 * 60 * 60 * 1_000 + PURGE_DELAY_MS),
   revision: 1,
   mediaReadiness: "permission-needed",
   state: "game",
@@ -247,7 +250,12 @@ test("domain atoms derive gameplay state only from the durable replica", () => {
   expect(store.get(activeWorldAtom)?.id).toBe(DEFAULT_WORLD.id);
   expect(store.get(currentPlayerSessionAtom)?.id).toBe(POINTER.playerSessionId);
   expect(store.get(activeGameAtom)?.id).toBe(PENDING_GAME.id);
-  expect(store.get(openPendingGamesAtom).map((game) => game.id)).toEqual([PENDING_GAME.id]);
+  const openGames = store.get(openPendingGamesAtom);
+  expect(openGames.map((game) => game.id)).toEqual([PENDING_GAME.id]);
+  store.set(uiClockEpochMillisecondsAtom, 1_000);
+  expect(store.get(openPendingGamesAtom)).toBe(openGames);
+  store.set(uiClockEpochMillisecondsAtom, PENDING_GAME.pendingEndsAt.epochMilliseconds);
+  expect(store.get(openPendingGamesAtom)).toEqual([]);
   expect(store.get(gameStatusAtom)).toBe("pending");
   expect(store.get(gamePhaseAtom)).toBeNull();
   expect(store.get(participantRoleAtom)).toBe("performer-left");

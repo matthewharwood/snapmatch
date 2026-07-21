@@ -109,7 +109,7 @@ function voteFor(playerSessionId: string, game: Game, positionMilli: number, upd
     submittedAt: resolvedAt(updatedAt),
     updatedAt: resolvedAt(updatedAt),
     expiresAt: null,
-    purgeAt: null,
+    purgeAt: game.purgeAt,
   });
 }
 
@@ -149,7 +149,7 @@ describe("exact vote math and ballot updates", () => {
 });
 
 describe("role allocation", () => {
-  test("offers audience after the right-slot race and enforces the 16-player cap", () => {
+  test("offers audience after the right-slot race and enforces the 8-player cap", () => {
     const pending = makePendingGame();
     expect(assignPendingParticipant(pending, RIGHT_SESSION_ID, "performer")).toMatchObject({
       state: "assigned",
@@ -169,8 +169,8 @@ describe("role allocation", () => {
     });
     const full = makePendingGame({
       rightPerformerSessionId: RIGHT_SESSION_ID,
-      participantCount: 16,
-      audienceCount: 14,
+      participantCount: 8,
+      audienceCount: 6,
     });
     expect(assignPendingParticipant(full, AUDIENCE_SESSION_ID, "audience")).toEqual({
       state: "rejected",
@@ -180,6 +180,49 @@ describe("role allocation", () => {
 });
 
 describe("authoritative Game reducer", () => {
+  test("rejects pending-room admission at the authoritative sixty-second deadline", () => {
+    const game = acceptedGame(
+      runCommand(null, makeGameCommand("create-game", null, 1, { catalogVersion: 1 }), 1),
+    );
+    const lateJoin = makeGameCommand(
+      "join-as-performer",
+      game,
+      game.pendingEndsAt.epochMilliseconds,
+      {},
+      { actorSessionId: RIGHT_SESSION_ID },
+    );
+    expect(runCommand(game, lateJoin, game.pendingEndsAt.epochMilliseconds)).toMatchObject({
+      state: "rejected",
+      receipt: { code: "expired-game" },
+    });
+
+    const lateLeave = makeGameCommand("leave-game", game, game.pendingEndsAt.epochMilliseconds, {});
+    expect(runCommand(game, lateLeave, game.pendingEndsAt.epochMilliseconds)).toMatchObject({
+      state: "accepted",
+      game: { endReason: "creator-left", expiresAt: game.pendingEndsAt },
+    });
+
+    const lateAbort = makeGameCommand("abort-game", game, game.pendingEndsAt.epochMilliseconds, {
+      participantSessionId: LEFT_SESSION_ID,
+      reason: "pending-expired",
+      votingWindowId: null,
+    });
+    expect(runCommand(game, lateAbort, game.pendingEndsAt.epochMilliseconds)).toMatchObject({
+      state: "accepted",
+      game: { endReason: "pending-expired", expiresAt: game.pendingEndsAt },
+    });
+
+    const earlyAbort = makeGameCommand("abort-game", game, 59_999, {
+      participantSessionId: LEFT_SESSION_ID,
+      reason: "pending-expired",
+      votingWindowId: null,
+    });
+    expect(runCommand(game, earlyAbort, 59_999)).toMatchObject({
+      state: "rejected",
+      receipt: { code: "wrong-status" },
+    });
+  });
+
   test("runs the fixed lobby-to-report-to-lobby sequence", () => {
     const create = makeGameCommand("create-game", null, 1, { catalogVersion: 1 });
     const createResult = runCommand(null, create, 1);

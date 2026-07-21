@@ -44,7 +44,7 @@ function player(state: "lobby" | "game", id = SESSION_ID) {
     lastSeenAt: resolved(2_000),
     leaseExpiresAt: resolved(92_000),
     expiresAt: null,
-    purgeAt: null,
+    purgeAt: resolved(3_692_000),
     mediaReadiness: "live",
   });
 }

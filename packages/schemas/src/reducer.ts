@@ -8,9 +8,12 @@ import {
   GameSchema,
   LOADING_DURATION_MS,
   LOADING_MEDIA_POLICY,
+  MAX_GAME_AUDIENCE,
+  MAX_GAME_PARTICIPANTS,
   type MatchReport,
   MatchReportSchema,
   MEDIA_POLICY_BY_PHASE,
+  PENDING_GAME_DURATION_MS,
   type PendingGame,
   PHASE_DURATION_MS,
 } from "./domain";
@@ -196,7 +199,7 @@ export function assignPendingParticipant(
       reason: "already-performer",
     });
   }
-  if (game.participantCount >= 16) {
+  if (game.participantCount >= MAX_GAME_PARTICIPANTS) {
     return ParticipantAssignmentSchema.parse({
       state: "rejected",
       reason: "capacity-reached",
@@ -257,8 +260,8 @@ export const MatchReportInputSchema = z
     game: GameSchema,
     command: RemoteCommandSchema,
     votes: z.array(VoteSchema),
-    eligibleAudienceCount: z.int().min(0).max(14),
-    connectedAudienceCount: z.int().min(0).max(14),
+    eligibleAudienceCount: z.int().min(0).max(MAX_GAME_AUDIENCE),
+    connectedAudienceCount: z.int().min(0).max(MAX_GAME_AUDIENCE),
     votingWindowId: z.uuid(),
     calculatedAt: ResolvedTimestampSchema,
     forceNoContest: z.boolean(),
@@ -581,11 +584,12 @@ export function reduceAuthoritativeCommand(
       mediaPolicy: null,
       report: null,
       createdAt: context.processedAt,
+      pendingEndsAt: resolvedAt(processedAtMs + PENDING_GAME_DURATION_MS),
       updatedAt: context.processedAt,
       endedAt: null,
       returnToLobbyAt: null,
       expiresAt: null,
-      purgeAt: null,
+      purgeAt: resolvedAt(processedAtMs + PENDING_GAME_DURATION_MS + PURGE_DELAY_MS),
       endReason: null,
       lastAcceptedCommandId: command.commandId,
     });
@@ -602,13 +606,16 @@ export function reduceAuthoritativeCommand(
   if (expectationFailure !== null) {
     return expectationFailure;
   }
-  if (!isGameLogicallyActive(game)) {
+  const pendingAdmissionExpired =
+    game.status === "pending" && processedAtMs >= timestampMilliseconds(game.pendingEndsAt);
+  const isExpiryCleanupCommand = command.kind === "leave-game" || command.kind === "abort-game";
+  if (!isGameLogicallyActive(game) || (pendingAdmissionExpired && !isExpiryCleanupCommand)) {
     return rejectedResult(
       command,
       game,
       context,
       "expired-game",
-      "Ended Games reject new commands",
+      "Ended or expired Games reject new commands",
     );
   }
 
@@ -829,17 +836,38 @@ export function reduceAuthoritativeCommand(
     }
 
     case "abort-game": {
-      if (game.status === "pending" || command.payload.reason === "loading-failed") {
+      if (game.status === "pending") {
+        if (
+          command.payload.reason !== "pending-expired" ||
+          command.actorSessionId !== game.coordinatorSessionId ||
+          !pendingAdmissionExpired
+        ) {
+          return rejectedResult(
+            command,
+            game,
+            context,
+            command.actorSessionId !== game.coordinatorSessionId ? "wrong-role" : "wrong-status",
+            "Only the coordinator may abort an elapsed pending Game",
+          );
+        }
         const purgeAt = resolvedAt(processedAtMs + PURGE_DELAY_MS);
         const ended = withAcceptedCommand(game, command, context.processedAt, {
           endedAt: context.processedAt,
           returnToLobbyAt: context.processedAt,
           expiresAt: context.processedAt,
           purgeAt,
-          endReason:
-            command.payload.reason === "loading-failed"
-              ? "loading-failed"
-              : "participant-disconnected",
+          endReason: "pending-expired",
+        });
+        return acceptedResult(command, ended, null, context.processedAt);
+      }
+      if (game.status === "loading" && command.payload.reason === "loading-failed") {
+        const purgeAt = resolvedAt(processedAtMs + PURGE_DELAY_MS);
+        const ended = withAcceptedCommand(game, command, context.processedAt, {
+          endedAt: context.processedAt,
+          returnToLobbyAt: context.processedAt,
+          expiresAt: context.processedAt,
+          purgeAt,
+          endReason: "loading-failed",
         });
         return acceptedResult(command, ended, null, context.processedAt);
       }

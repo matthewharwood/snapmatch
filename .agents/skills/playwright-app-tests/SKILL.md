@@ -190,8 +190,8 @@ test("interaction during slow network still saves to IDB", async ({ page, contex
 For the intentionally deferred offline scenarios (SW + deep-link resolution), see `playwright-pwa-offline`; do not unskip them before the build actually emits a Workbox service worker.
 
 Remote-first browser coverage must exercise Firestore Rules and multi-client convergence through the
-Emulator Suite rather than mocking the SDK. The non-browser emulator baseline is currently 33 of 33
-Rules cases plus one live Web SDK test with 278 assertions. Keep any production smoke bounded to the
+Emulator Suite rather than mocking the SDK. The non-browser emulator baseline is currently 35 of 35
+Rules cases plus one live Web SDK test with 280 assertions. Keep any production smoke bounded to the
 immutable connectivity sentinel until domain rollout is approved; the sentinel is not domain-state
 synchronization.
 

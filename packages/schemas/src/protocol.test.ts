@@ -185,6 +185,19 @@ describe("immutable command inventory", () => {
     expect(commands.map((command) => CommandSchema.parse(command).kind)).toEqual(
       CommandKindSchema.options,
     );
+    expect(
+      CommandSchema.safeParse({
+        ...gameCommandBase(19),
+        kind: "abort-game",
+        expectedGameStatus: "pending",
+        expectedGamePhase: null,
+        payload: {
+          participantSessionId: LEFT_SESSION_ID,
+          reason: "pending-expired",
+          votingWindowId: null,
+        },
+      }).success,
+    ).toBe(true);
     expect(CommandSchema.safeParse({ ...commands[0], kind: "join-game" }).success).toBe(false);
   });
 
@@ -245,7 +258,7 @@ describe("Vote and receipt documents", () => {
       submittedAt: resolvedAt(110_000),
       updatedAt: resolvedAt(110_000),
       expiresAt: null,
-      purgeAt: null,
+      purgeAt: resolvedAt(60_000 + PURGE_DELAY_MS),
     };
     for (const positionMilli of [0, 500, 1_000]) {
       expect(VoteSchema.safeParse({ ...vote, positionMilli }).success).toBe(true);
@@ -253,6 +266,7 @@ describe("Vote and receipt documents", () => {
     for (const positionMilli of [-1, 500.5, 1_001, Number.NaN]) {
       expect(VoteSchema.safeParse({ ...vote, positionMilli }).success).toBe(false);
     }
+    expect(VoteSchema.safeParse({ ...vote, purgeAt: resolvedAt(110_000) }).success).toBe(false);
   });
 
   test("requires immutable receipt identity and one-hour purge", () => {

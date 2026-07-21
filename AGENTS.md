@@ -10,9 +10,9 @@ Firebase Hosting deployment, with a browser-only Firebase/Firestore boundary and
 server runtime.
 
 The repository implements the ephemeral World/PlayerSession/Game protocol, Security Rules,
-application-owned replica/outbox, named-session lifecycle, exact-receipt reconciliation, and
-browser-only synchronization boundary. The isolated Rules suite passes 33 of 33 cases; the live Web
-SDK emulator suite passes its full three-principal flow with 1 test, 0 failures, and 278 assertions.
+application-owned replica/outbox, browser-session lifecycle, exact-receipt reconciliation, and
+browser-only synchronization boundary. The isolated Rules suite passes 35 of 35 cases; the live Web
+SDK emulator suite passes its full three-principal flow with 1 test, 0 failures, and 280 assertions.
 Production runs with
 `VITE_FIREBASE_DOMAIN_SYNC_ENABLED=false`; only Hosting and the immutable `connectionChecks/web`
 sentinel read are live. Domain Rules/indexes and traffic remain undeployed until the rollout
@@ -77,6 +77,11 @@ projection. The implemented choreography is:
    publication → Firestore.
 3. Server-confirmed receipt/snapshot → exact command/revision reconciliation → atomic IDB commit →
    Jotai and post-commit replica BroadcastChannel invalidation.
+
+An invite deep link follows the same ingress boundary: exact Game document read → Zod parse →
+atomic IDB lobby-replica/checkpoint commit → Jotai reconciliation. Routes and components may ask
+the repository-owned command/hydration boundary to create or join a Game, but they never import or
+call Firestore directly.
 
 Firestore must use `memoryLocalCache()` so it does not create a second durable IndexedDB cache.
 The current IDB database is version 5. Version 4 introduced compound `[namespaceKey, recordKey]`
@@ -145,8 +150,12 @@ default Hosting deploy.
   credentials, private keys, `FIREBASE_TOKEN`, or server secrets to the browser.
 - Keep `firebase.json`, `.firebaserc`, `firestore.rules`, and `firestore.indexes.json` authoritative in
   the repository. Rules are deny-by-default; do not weaken them to make a client check pass.
-- The MVP has one World (`main`), browser-session anonymous Auth, one named PlayerSession per tab,
-  two performers, up to fourteen audience members, and no durable account or match history.
+- The MVP has one World (`main`), browser-session anonymous Auth, one PlayerSession per tab, eight
+  total room seats (exactly two performers and up to six audience members), and no durable account
+  or match history. On first arrival, including an invite deep link, the browser creates a UUID
+  PlayerSession and derives a `PLAYER.#####` display label, caches the resumable same-tab identity,
+  and submits the session through the existing durable command boundary. There is no login or
+  naming form in this slice.
 - A valid same-tab resume preserves its principal and PlayerSession. A duplicated claim rotates the
   newer tab to a fresh anonymous principal, PlayerSession, and claim; the older tab stays active.
 - Accepted abandon, binding expiry, or principal loss stages a durable retirement intent and
@@ -169,8 +178,14 @@ default Hosting deploy.
   and Rules. It is not a trusted competitive arbiter; competitive stakes require a trusted reducer.
 - Persist only serializable media policy/consent/status. Never persist `MediaStream`, tracks, device
   IDs, frames, sockets, or provider credentials in Firestore, IDB, or Jotai.
-- Logical `endedAt`/`expiresAt` state controls behavior immediately. Firestore TTL on `purgeAt` is
-  eventual cleanup and must never be used for correctness.
+- A pending Game has an authoritative `pendingEndsAt` exactly 60 seconds after its accepted
+  `createdAt`. Join/start admission at or beyond that boundary fails even if TTL has not run;
+  leave/abort cleanup remains available.
+- Logical `pendingEndsAt`/`endedAt`/`expiresAt` state controls behavior immediately. Active
+  PlayerSession, Game, Participant, and Vote documents receive a non-null, pre-scheduled `purgeAt`
+  so an abandoned room cannot live forever. Accepted terminal transitions replace `purgeAt` with
+  exactly one hour after the logical end. Firestore TTL is eventual cleanup and must never be used
+  for correctness.
 - Keep production domain synchronization disabled until the owner approves the Rules/index and
   traffic rollout. A Hosting deployment does not imply permission to deploy Firestore Rules.
 - Keep TanStack Router error and not-found boundaries wired at both the root route and router levels.
@@ -213,8 +228,8 @@ fails with a helpful message when no app exists or several apps exist without an
 - Exercise Firestore Rules and convergence against the Auth/Firestore Emulator Suite before domain
   writes ship; retain a bounded production smoke check because the emulator is not a complete
   production model.
-- The isolated Rules suite currently passes 33 of 33 cases. The live Web SDK emulator suite passes
-  its full three-principal flow with 1 test, 0 failures, and 278 assertions.
+- The isolated Rules suite currently passes 35 of 35 cases. The live Web SDK emulator suite passes
+  its full three-principal flow with 1 test, 0 failures, and 280 assertions.
 - In that Web SDK suite, admin bypass may only seed World main and advance fixed deadlines. Sessions,
   commands, role offers, votes, receipts, reports, and cleanup must use real anonymous clients.
 - No new browser Playwright convergence tests have been added for this rollout because the required
@@ -244,8 +259,8 @@ bash scripts/check-deployment-policy.sh # enforce Hosting/Pages isolation
 bun run check:fast    # local/pre-push gate
 bun run check         # full release gate
 bun run firebase:emulators         # local Auth + Firestore + Hosting (requires Java 21)
-bun run test:rules                 # isolated demo-project Rules suite (33/33 passing)
-bun run test:runtime-emulator      # live Web SDK three-principal flow (1 test, 278 assertions)
+bun run test:rules                 # isolated demo-project Rules suite (35/35 passing)
+bun run test:runtime-emulator      # live Web SDK three-principal flow (1 test, 280 assertions)
 bun run firebase:deploy            # build and deploy Hosting only
 bun run firebase:deploy:firestore  # explicit, owner-approved Rules/index rollout only
 ```

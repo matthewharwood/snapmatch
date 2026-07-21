@@ -188,7 +188,7 @@ function player(now: number, activeGame: boolean) {
     lastSeenAt: resolved(now - 1_000),
     leaseExpiresAt: resolved(now + 89_000),
     expiresAt: null,
-    purgeAt: null,
+    purgeAt: resolved(now + 24 * 60 * 60 * 1_000 + PURGE_DELAY_MS),
     mediaReadiness: "live",
   });
 }

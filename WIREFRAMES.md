@@ -4,7 +4,9 @@ This is the low-fidelity, role-aware screen contract for
 [ARE-73](https://linear.app/harwood/issue/ARE-73/wireframe-the-current-overwatch-inspired-lobby-to-report-flow).
 It consumes the ratified domain, timing, role, vote, media, expiry, and trust decisions in
 [STATE_ARCHITECTURE.md](./STATE_ARCHITECTURE.md). The contract has been reviewed as low fidelity;
-these frames are not shipped routes, components, production art, or proof of browser behavior.
+it is not by itself proof of shipped browser behavior. A matching title or queue route may implement
+the contract, while the blank rhombus slots remain intentional wireframes rather than production
+Game/player graphics.
 
 The immutable `connectionChecks/web` sentinel remains operational telemetry outside this screen
 contract. These wireframes neither remove nor repurpose it. Runtime state ownership is defined in
@@ -21,8 +23,8 @@ braces are original Snapmatch placeholders, not instructions to reproduce refere
 ## Screen-to-state flow
 
 ~~~text
-1 Name session
-  → 2 World lobby
+1 Automatic session bootstrap
+  → 2 Snapmatch title / World lobby
   → 3 Game pending
   → 4 Loading             00:05
   → 5 Reveal              00:08
@@ -52,9 +54,10 @@ The UI spells roles as **Left performer**, **Right performer**, and **Audience**
 left/right color alone. The coordinator is the creator and Left performer; coordinator controls are
 explicitly labeled rather than merely hidden from other roles.
 
-## Frame 1 — create a named session
+## Frame 1 — automatic session bootstrap
 
-Authoritative state: no PlayerSession, then creating, then PlayerSession/lobby.
+Authoritative state: no PlayerSession, then creating, then PlayerSession/lobby. This transient state
+sits under either the title URL or an invite URL; it is not a login or naming screen.
 
 ~~~text
 ┌────────────────────────────────────────────────────────────────────────┐
@@ -62,117 +65,127 @@ Authoritative state: no PlayerSession, then creating, then PlayerSession/lobby.
 │                                                                        │
 │                     {avatar-neutral silhouette}                        │
 │                                                                        │
-│                         ENTER THE WORLD                                │
-│                         Name this session                              │
-│                    [ Ruckus________________ ]                           │
-│                    6 of 24 visible characters                          │
-│                    [ Enter World lobby ]                               │
+│                  Preparing this browser session…                      │
+│                  Creating PLAYER.…                                    │
+│                  No account or login required                          │
 │                                                                        │
-│       No account screen · this session belongs to this browser tab     │
-│       ● Connecting securely…                                           │
+│                         [ Retry ]                                      │
 └────────────────────────────────────────────────────────────────────────┘
 ~~~
 
 Role behavior:
 
-- Before creation there is no game role. Anonymous Auth happens behind the screen.
-- A same-tab reload may show “Resume Ruckus” only after local claim and remote binding validation.
-- A duplicated/concurrent tab rotates to a new session and returns to this frame.
+- Before creation there is no game role. Anonymous Auth happens behind the shell.
+- First arrival creates a UUID PlayerSession, derives `PLAYER.#####`, caches the resumable same-tab
+  identity, and submits create-session through the durable command boundary.
+- A valid same-tab reload resumes only after local claim and remote binding validation. A
+  duplicated/concurrent tab rotates to a new UUID and generated label.
+- An invite arrival completes the same bootstrap before exact Game hydration.
 
 Edge annotations:
 
-- Empty or one grapheme: inline “Use 2–24 visible characters”; Enter remains disabled.
-- Invalid control/format/markup characters: identify the invalid-name policy without echoing hidden
-  control characters.
-- Creating/offline: keep the normalized name editable and show Retry.
-- Expired or binding lost: “That browser session ended. Choose a name for a new one.”
-- Duplicate display name: allowed; explain that names are not unique only when disambiguation is
-  needed.
+- Creating/offline: preserve the route target and show Retry; never ask the player to type a name.
+- Expired or binding lost: “That browser session ended. Creating a new player…”
+- Duplicate `PLAYER.#####` labels remain legal and use the existing session discriminator where
+  visual disambiguation is needed.
 
 Accessibility and assets:
 
-- The name label, count, error, and submit control have one programmatic relationship.
-- Validation runs on submit and blur, not every keystroke announcement.
-- Autofocus is allowed only on direct navigation, not after an error or resume prompt.
-- Asset: one original neutral avatar placeholder; no profile, rank, history, or Overwatch hero.
+- Creation and retry status use one polite live region; focus is not moved during a successful
+  automatic transition.
+- The generated label is text, not an authentication claim, profile, rank, or match history.
+- Asset: one original neutral avatar placeholder; no Overwatch hero or copied iconography.
 
-Primary action: Enter World lobby. Accepted create-session moves to frame 2. Failure remains here.
+Primary transition: accepted create-session resolves to frame 2 for the title URL or exact invite
+hydration followed by frame 3 for a valid Game URL. Failure stays in the same shell.
 
-## Frame 2 — World lobby
+## Frame 2 — Snapmatch title / World lobby
 
 Authoritative state: PlayerSession/lobby in World main.
 
 ~~~text
 ┌────────────────────────────────────────────────────────────────────────┐
-│ WORLD: MAIN   Player: Ruckus   ● Synced              [ Create Game ]   │
+│ ● SNAPMATCH          HERO  LEADERBOARD  EVENTS  SHOP   PLAYER.12345 ✎ │
 ├────────────────────────────────────────────────────────────────────────┤
 │                                                                        │
-│  {large Snapmatch avatar anchor}        OPEN GAMES                     │
-│                                         ┌────────────────────────────┐ │
-│  Ready for a match                      │ Game 550e… · PENDING       │ │
-│  Camera: optional preview               │ Performers 1 / 2           │ │
-│  Microphone: optional preview           │ Audience 3 / 14            │ │
-│                                         │ [ Join ]                   │ │
-│  Session expires when this tab ends     └────────────────────────────┘ │
-│                                         Showing up to 20 open games    │
-│  [ Media setup ] [ End session ]        [ Refresh / reconnect status ]│
+│  SNAP                                        ╱│╲  ╱│╲               │
+│  MATCH                                       ╲│╱  ╲│╱               │
+│  A social performance battle where           ╱│╲  ╱│╲               │
+│  you roast and vote                           ╲│╱  ╲│╱               │
+│                                                ╱│╲  ╱│╲               │
+│  [ JOIN THE FIGHT ]   Create Room             ╲│╱  ╲│╱               │
+│                                                ╱│╲  ╱│╲               │
+│                                                ╲│╱  ╲│╱               │
 └────────────────────────────────────────────────────────────────────────┘
 ~~~
 
 Role behavior:
 
 - Lobby players have no Game role.
-- Create Game is the single dominant action; Join is dominant within each Game card.
+- Join the Fight is the dominant create-game action. It generates a UUID Game through the durable
+  command boundary and may navigate immediately to a prospective match-queue shell. That route is
+  not evidence of accepted membership.
+- The eight portrait rhombuses are a two-column by four-row active-Game list. An occupied slot is a
+  Game-specific join link; an empty slot remains a blank wireframe placeholder.
+- Create Room remains a secondary visual affordance until a distinct product command is specified;
+  it must not bypass the same create-game command boundary.
 - A session with currentGameId never sees an active Create or Join action while reconciliation is
   deciding its current Game.
 
 Edge annotations:
 
-- Empty: “No open Games. Create the first one.”
+- Empty: keep all eight blank rhombus wireframes and expose “No open Games” to assistive technology.
 - Reconnecting: preserve the last valid list as visually stale and disable mutation until the
   session binding is current.
-- Full Game: replace Join with “Full · 16/16.”
+- Full Game: keep its slot inert and expose “Full · 8/8.”
 - Expired Game: remove it immediately even if the TTL document still exists.
 - Remote Game with invalid schema: omit the card and expose one non-blocking data-error status.
 
 Accessibility and assets:
 
-- Game cards are a list with one descriptive action each.
+- Active-game rhombuses are a semantic list with one descriptive action per occupied slot; blank
+  visual placeholders are not unlabeled focus targets.
 - Short UUID labels expose the full UUID through accessible text and Copy action confirmation.
 - Sync is icon plus text, never color alone.
-- Asset: original avatar anchor or abstract stage shape; system font; CSS-only status symbols.
+- PP Mori provides the display/body hierarchy with the reviewed regular and semibold weights.
+  Lucide supplies interface symbols such as the player edit affordance; the blank rhombuses stay
+  CSS wireframes until original Game graphics are approved.
 
-Primary actions: Create Game or Join. Confirmed membership resulting from an accepted command moves
-to frame 3.
+Primary actions: Join the Fight creates a Game; an occupied rhombus requests join for its Game. The
+route may move to the frame-3 queue shell after durable intent creation, but only confirmed
+membership may publish a Game role or authoritative roster.
 
-The implementation sends these intents through a projection-free prospective Game lane and keeps
-frame 2 visible until the confirmed PlayerSession reports Game membership. A durable command or
-local Game namespace alone cannot advance the screen.
+The implementation sends these intents through a projection-free prospective Game lane. A queue
+route may render while it sends, but Jotai keeps the confirmed lobby projection until the
+PlayerSession reports Game membership. A durable command or local Game namespace alone never
+asserts accepted membership. The queue waits for the exact durable receipt; a rejected performer
+race refreshes the addressed Game and presents an explicit spectator choice instead of remaining
+stuck in a speculative Joining state.
 
 ## Frame 3 — pending Game lobby
 
-Authoritative state: Game/pending and a mutable roster of at most 16 participants.
+Authoritative state: Game/pending before its absolute 60-second `pendingEndsAt`, with a mutable
+roster of at most 8 participants.
 
 ~~~text
 ┌────────────────────────────────────────────────────────────────────────┐
-│ GAME 550e… · PENDING   ● Synced       [ Copy invite ]         [ Leave ]│
+│ ● SNAPMATCH        INVITE: …/MATCH/550E… [copy]   PLAYER.12345 ✎ │
 ├────────────────────────────────────────────────────────────────────────┤
 │                                                                        │
-│  LEFT PERFORMER                 VERSUS            RIGHT PERFORMER       │
-│  {avatar-left placeholder}                        {avatar-right/open}   │
-│  Ruckus · Coordinator                             Nova / Waiting…       │
-│  Camera ready ✓ · Mic ready ✓                     Camera ? · Mic ?      │
-│                                                                        │
-│  AUDIENCE 3 / 14: Kai · Jules · Mx. Mayhem                            │
-│  Total participants 4 / 16                                             │
-│                                                                        │
-│       [ Start disabled — Right performer and readiness required ]      │
+│  MATCH QUEUE                            ╱│╲  ╱│╲                 │
+│  Wait for the players to join           ╲│╱  ╲│╱                 │
+│  and the match starts                   ╱│╲  ╱│╲                 │
+│                                           ╲│╱  ╲│╱                 │
+│  [ ⌛ 60s — PENDING ]  Leave             ╱│╲  ╱│╲                 │
+│                                           ╲│╱  ╲│╱                 │
+│                                           ╱│╲  ╱│╲  8 player slots │
+│                                           ╲│╱  ╲│╱                 │
 └────────────────────────────────────────────────────────────────────────┘
 ~~~
 
 Coordinator variant:
 
-- Sees start-loading and its exact disabled reason.
+- Sees start-loading and its exact disabled reason before pendingEndsAt.
 - Start becomes the singular primary action only after two performers and required performer
   readiness exist.
 
@@ -189,7 +202,9 @@ Audience variant:
 
 Edge annotations:
 
-- Full: 16/16 and no Join.
+- Full: 8/8 and no Join.
+- At pendingEndsAt: display zero/pending-expired while the authoritative transition settles; do not
+  accept a new join or start based on a local timer alone.
 - Creator Leave or expiry: “Game closed by coordinator”; everyone returns to frame 2.
 - Roster changed under Start: preserve pending and show “Roster changed; review before starting.”
 - Media denied by performer: identify the device and keep Start disabled.
@@ -199,9 +214,17 @@ Edge annotations:
 Accessibility and assets:
 
 - The performer slots are labeled regions in DOM order Left then Right.
-- Audience names wrap and truncate visually only; full text remains available.
+- The two-column by four-row portrait rhombuses map to the eight admitted player slots. They remain
+  blank wireframes for now, but occupied/waiting state and player labels remain available to
+  assistive technology.
 - Start's disabled reason is associated with the button.
-- Assets are neutral original placeholders because avatars are assigned at loading.
+- PP Mori supplies the reviewed type weights; Lucide supplies Copy and Hourglass. Slot graphics stay
+  neutral original wireframes because avatars are assigned at loading.
+
+The invite text is a real copy control and resolves to the exact Game URL. A direct visitor first
+completes automatic session bootstrap, then the repository performs exact Firestore Game read → Zod
+parse → atomic lobby IDB replica/checkpoint commit → Jotai reconciliation before a durable join
+intent. The component and route never call Firestore directly.
 
 Primary transition: coordinator Start Game → frame 4. Join and Leave stay in frames 2–3.
 
@@ -536,7 +559,7 @@ Authoritative state: Game/in-game/report, fixed duration 12 seconds.
 │                             RUCKUS                                     │
 │                                                                        │
 │  LEFT 0.62         ├──────────●──────────────────┤         0.38 RIGHT  │
-│  7 of 14 eligible audience ballots received                            │
+│  4 of 6 eligible audience ballots received                             │
 │  Exact result verified from the closed ballot set                      │
 │                                                                        │
 │                 Auto-returning to World: main                          │
@@ -630,7 +653,7 @@ Accessibility and assets:
 
 | Screen | Coordinator / Left performer | Right performer | Audience |
 | --- | --- | --- | --- |
-| Name and World | Same session flow; no role yet | Same | Same |
+| Session bootstrap and World | Same automatic session flow; no role yet | Same | Same |
 | Pending | Start, readiness, roster, Copy, Leave | Ready/media/Leave | Optional media/Leave; explicit role-fallback consent |
 | Loading/reveal | Same matchup and deadline; coordinator status label | Same matchup/deadline | Same matchup/deadline |
 | Snap-left | Active live mic/video | Visible muted reaction | View/listen-only |
@@ -650,9 +673,10 @@ without adding intermediate product states.
 
 | Frame | Intent or event | Accepted target | Rejection/edge target |
 | --- | --- | --- | --- |
-| 1 | Enter World lobby | 2 | Stay 1 with name/auth/retry message |
-| 2 | Create Game or Join | 3 | Stay 2 with full/expired/already-in-Game message |
+| 1 | Automatic session bootstrap | 2, or invite hydrate then 3 | Stay 1 with auth/session/retry message |
+| 2 | Join the Fight or occupied active-Game rhombus | 3 | Stay 2 with full/expired/already-in-Game message |
 | 3 | start-loading | 4 | Stay 3 with exact roster/readiness/revision reason |
+| 3 | pendingEndsAt reached | 2 after accepted close/return | Stay 3 at zero while the authoritative close settles; reject join/start |
 | 3 | Leave | 2 | Stay 3 while durable leave is pending; stop local media immediately |
 | 3 | Accept audience fallback | 3 as Audience | 2 if declined, full, expired, or no longer pending |
 | 4 | Five-second readiness deadline | 5 | 12 after typed abort; frame 11 no-contest only if in-game already began |
@@ -670,11 +694,11 @@ without adding intermediate product states.
 
 | Edge state | Frames | Required presentation |
 | --- | --- | --- |
-| Empty | 1, 2 | Disabled naming action with guidance; empty lobby with Create action |
-| Loading/saving | 1, 3, 10 | Name creation, Start intent, ballot saving with action-specific labels |
+| Empty | 1, 2 | Automatic-session shell with retry; eight blank lobby rhombuses with Join the Fight |
+| Loading/saving | 1, 3, 10 | Session creation, Start intent, ballot saving with action-specific labels |
 | Reconnecting/offline | All | Last valid content marked stale, durable pending count, Retry/Abandon where valid |
 | Expired | 1, 2, 3, 12 | New-session explanation, expired Game removed, stale route redirected |
-| Full | 2, 3 | 16/16, 14/14 Audience, Join disabled |
+| Full | 2, 3 | 8/8, 6/6 Audience, Join disabled |
 | Audience fallback consent | 3 | Explicit modal with neutral Stay in lobby default |
 | Permission denied | 3, 4, 5–11 | Performer readiness blocker before start; avatar/status fallback during play; audience ballot unaffected |
 | Coordinator/performer disconnect | 3–10 | 15-second grace banner after authoritative detection; resume or abort/no-contest |
@@ -742,7 +766,7 @@ high-level observations only as research inputs.
 
 | Research pattern | Snapmatch synthesis | Explicitly prohibited |
 | --- | --- | --- |
-| Character-led lobby | One original avatar/stage anchor and one dominant Create action | Blizzard characters, silhouettes, 3D scenes, menu layout, PLAY treatment |
+| Character-led lobby | Snapmatch title, one dominant Join the Fight action, and eight original active-Game wireframe slots | Blizzard characters, silhouettes, 3D scenes, menu layout, PLAY treatment |
 | Large matchup character presentation | Symmetrical original avatar snapshots and clear Left/Right names | Hero Select cards, role icons, exact portrait crops or navigation |
 | Round/intermission rhythm | Fixed 30/5/30 snap sequence with a text-first switch screen | Stadium Armory, items, cash, builds, maps, or terminology |
 | Compact high-value HUD | Snapmatch Game, phase, sync, and countdown in a stable top region | Exact HUD geometry, typography, colors, icons, sound, or effects |
@@ -767,13 +791,14 @@ Official research links:
 | Snap King and Comeback Queen | Version-1 original placeholder records snap-king and comeback-queen with accessible labels | Must match catalog contract and content hashes; no Blizzard character likeness |
 | The Barbershop | Version-1 original barbershop geometric background placeholder | No copied map, lobby, arena, lighting, or palette |
 | Prompt card | HTML text container | Contains the exact seed prompt; never rasterized |
-| Status/sync/media icons | Text plus simple original CSS shapes | Icons supplement labels and require an original/licensed set before production |
+| Status/sync/media icons | Lucide Copy, Hourglass, and edit symbols plus text | Icons supplement labels, retain the upstream license, and never replace accessible names |
 | Slider | Native semantic range plus original styling | No borrowed competitive meter styling |
-| Typography | System font stack in low fidelity | Production type must be original/licensed and not imitate Overwatch typography |
+| Typography | PP Mori with the reviewed regular/semibold hierarchy | Verify the project font license/provenance; do not imitate Overwatch typography |
 | Motion | Simple fade/scale notes | Original timing/easing; reduced-motion fade; no copied stingers |
 | Sound | None in low fidelity | A future original/licensed sound pass requires separate implementation and accessibility review |
 
-No production art, media, audio, font, or third-party UI asset is approved by this document.
+No production art, media, audio, font license, or third-party UI asset provenance is approved by
+this document. Lucide interface icons retain their upstream license and accessible text labels.
 
 ## ARE-73 acceptance traceability
 
@@ -781,9 +806,9 @@ No production art, media, audio, font, or third-party UI asset is approved by th
 
 | # | Authoritative state | Exact section | Role/action evidence |
 | ---: | --- | --- | --- |
-| 1 | No PlayerSession → creating → PlayerSession/lobby | [Frame 1 — create a named session](#frame-1--create-a-named-session) | Invisible Auth, resume/rotation, validation, Retry, Enter |
-| 2 | World main + PlayerSession/lobby | [Frame 2 — World lobby](#frame-2--world-lobby) | Create/Join, full/expired/reconnecting variants |
-| 3 | Game/pending + mutable bounded roster | [Frame 3 — pending Game lobby](#frame-3--pending-game-lobby) | Coordinator, Right performer, Audience, explicit fallback consent |
+| 1 | No PlayerSession → creating → PlayerSession/lobby | [Frame 1 — automatic session bootstrap](#frame-1--automatic-session-bootstrap) | Invisible Auth, UUID/`PLAYER.#####`, cached resume/rotation, Retry |
+| 2 | World main + PlayerSession/lobby | [Frame 2 — Snapmatch title / World lobby](#frame-2--snapmatch-title--world-lobby) | Join the Fight, eight active-Game rhombuses, full/expired/reconnecting variants |
+| 3 | Game/pending + mutable eight-seat roster | [Frame 3 — pending Game lobby](#frame-3--pending-game-lobby) | 60-second pendingEndsAt, invite copy, eight player rhombuses, role/fallback behavior |
 | 4 | Game/loading, 5 seconds | [Frame 4 — loading and roster lock](#frame-4--loading-and-roster-lock) | Shared readiness; performer-only recovery action; abort edge |
 | 5 | Game/in-game/reveal, 8 seconds | [Frame 5 — matchup reveal](#frame-5--matchup-reveal) | Same matchup for all roles; immutable assets/prompt |
 | 6 | Game/in-game/snap-left, 30 seconds | [Frame 6 — snap-left](#frame-6--snap-left) | Active Left, muted Right reaction, Audience view/listen |
@@ -822,14 +847,17 @@ No production art, media, audio, font, or third-party UI asset is approved by th
 
 ## Implementation relationship
 
-The repository now implements the schemas, Rules/index definitions, IDB replica/outbox, anonymous
-named-session lifecycle, bounded Firestore repositories, immutable commands and exact receipts,
+The repository now implements the schemas, Rules/index definitions, IDB replica/outbox, automatic
+UUID/`PLAYER.#####` session lifecycle, bounded Firestore repositories, immutable commands and exact
+receipts,
 transaction processor, lobby/Game pointer transitions, and derived Jotai state that these screens
 consume. The active app and generator template carry the same state convention. Production still
 runs with domain sync disabled, and domain Rules/indexes have not been deployed.
 
-Create/join egress is implemented through a projection-free prospective Game lane; only confirmed
-PlayerSession membership can move the UI from lobby to Game. Session teardown clears the rendered
+Exact invite discovery enters through Firestore → Zod → atomic lobby IDB commit → Jotai; no
+component or route imports Firestore. Create/join egress is implemented through a projection-free
+prospective Game lane; only confirmed PlayerSession membership can move the UI from lobby to Game.
+Session teardown clears the rendered
 identity before it awaits slow listener shutdown, then retires the lobby and every historical Game
 namespace. A durable retirement intent survives reload, and replacement bootstrap cannot proceed
 until every owned namespace succeeds. Root hydration suppresses all evidence owned by a retiring

@@ -502,6 +502,10 @@ describe("actual Snapmatch Web-SDK runtime against Auth + Firestore emulators", 
       let game = await readGame(left.firestore);
       expect(game.status).toBe("pending");
       expect(game.leftPerformerSessionId).toBe(left.sessionId);
+      expect(game.pendingEndsAt.epochMilliseconds - game.createdAt.epochMilliseconds).toBe(60_000);
+      expect(game.purgeAt.epochMilliseconds - game.pendingEndsAt.epochMilliseconds).toBe(
+        PURGE_DELAY_MS,
+      );
 
       const joinRight = gameCommand(right, game, "join-as-performer", {});
       await submitAndProcessAccepted(right.firestore, left.firestore, joinRight);

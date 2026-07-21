@@ -1,0 +1,36 @@
+import * as z from "zod";
+
+const RhombusSlotBaseShape = {
+  id: z.string().min(1),
+  accessibleLabel: z.string().min(1),
+} as const;
+
+export const RhombusLinkPropsSchema = z.strictObject({
+  ...RhombusSlotBaseShape,
+  kind: z.literal("link"),
+  href: z.string().min(1),
+});
+
+export const RhombusPlaceholderPropsSchema = z.strictObject({
+  ...RhombusSlotBaseShape,
+  kind: z.literal("placeholder"),
+  state: z.enum(["empty", "occupied"]),
+});
+
+export const RhombusSlotPropsSchema = z.discriminatedUnion("kind", [
+  RhombusLinkPropsSchema,
+  RhombusPlaceholderPropsSchema,
+]);
+export type RhombusSlotProps = z.infer<typeof RhombusSlotPropsSchema>;
+
+export const RhombusLinksPropsSchema = z.object({
+  id: z.string().min(1).optional(),
+  label: z.string().min(1),
+  slots: z
+    .array(RhombusSlotPropsSchema)
+    .length(8)
+    .refine((slots) => new Set(slots.map((slot) => slot.id)).size === slots.length, {
+      message: "Rhombus slot ids must be unique",
+    }),
+});
+export type RhombusLinksProps = z.infer<typeof RhombusLinksPropsSchema>;

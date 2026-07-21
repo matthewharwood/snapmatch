@@ -166,7 +166,7 @@ service cloud.firestore {
           || value.state == 'game'
           || value.state == 'returning')
         && value.expiresAt == null
-        && value.purgeAt == null
+        && value.purgeAt is timestamp
         && value.leaseExpiresAt is timestamp
         && value.leaseExpiresAt > request.time;
     }
@@ -181,7 +181,7 @@ service cloud.firestore {
         && value.endedAt == null
         && value.returnToLobbyAt == null
         && value.expiresAt == null
-        && value.purgeAt == null
+        && value.purgeAt is timestamp
         && value.endReason == null;
     }
 
@@ -196,7 +196,7 @@ service cloud.firestore {
       return isBoundActivePlayer(worldId, playerSessionId)
         && value.playerSessionId == playerSessionId
         && value.expiresAt == null
-        && value.purgeAt == null;
+        && value.purgeAt is timestamp;
     }
 
     function validBindingCreate(worldId, playerSessionId) {
@@ -254,6 +254,7 @@ service cloud.firestore {
 
     function validPlayerCreate(worldId, playerSessionId) {
       let data = request.resource.data;
+      let owner = bindingAfter(worldId, playerSessionId);
       return ownsSessionAfter(worldId, playerSessionId)
         && validActivePlayerFields(data)
         && data.id == playerSessionId
@@ -268,7 +269,8 @@ service cloud.firestore {
         && data.lastSeenAt == data.createdAt
         && data.leaseExpiresAt == data.lastSeenAt + duration.value(90, 's')
         && data.expiresAt == null
-        && data.purgeAt == null
+        && data.purgeAt == owner.purgeAt
+        && data.purgeAt > data.leaseExpiresAt
         && isMediaReadiness(data.mediaReadiness);
     }
 
@@ -287,7 +289,8 @@ service cloud.firestore {
         && after.revision == before.revision
         && after.createdAt == before.createdAt
         && after.expiresAt == null
-        && after.purgeAt == null
+        && after.purgeAt == before.purgeAt
+        && after.purgeAt > after.leaseExpiresAt
         && isNearRequestTime(after.updatedAt)
         && after.lastSeenAt == after.updatedAt
         && after.leaseExpiresAt == after.lastSeenAt + duration.value(90, 's')
@@ -351,7 +354,8 @@ service cloud.firestore {
         && after.lastSeenAt == before.lastSeenAt
         && after.leaseExpiresAt == before.leaseExpiresAt
         && after.expiresAt == null
-        && after.purgeAt == null
+        && after.purgeAt == before.purgeAt
+        && after.purgeAt > after.leaseExpiresAt
         && after.mediaReadiness == before.mediaReadiness
         && changed.hasOnly([
           'state',
@@ -386,13 +390,19 @@ service cloud.firestore {
             && ended.endReason == 'creator-left')
           || (accepted.kind == 'abort-game'
             && accepted.payload.reason == 'loading-failed'
-            && ended.endReason == 'loading-failed'))
+            && ended.endReason == 'loading-failed')
+          || (accepted.kind == 'abort-game'
+            && accepted.payload.reason == 'pending-expired'
+            && ended.status == 'pending'
+            && ended.endReason == 'pending-expired'))
         && ownsSession(worldId, accepted.actorSessionId)
         && after.state == 'lobby'
         && after.currentGameId == null
         && after.gameRole == null
         && after.revision == before.revision + 1
         && after.updatedAt == request.time
+        && after.purgeAt == before.purgeAt
+        && after.purgeAt > after.leaseExpiresAt
         && changed.hasOnly([
           'state',
           'currentGameId',
@@ -433,6 +443,8 @@ service cloud.firestore {
         && after.gameRole == null
         && after.revision == before.revision + 1
         && after.updatedAt == request.time
+        && after.purgeAt == before.purgeAt
+        && after.purgeAt > after.leaseExpiresAt
         && changed.hasOnly([
           'state',
           'currentGameId',
@@ -603,7 +615,7 @@ service cloud.firestore {
           && isUuid(data.payload.votingWindowId)
           && data.payload.eligibleAudienceCount is int
           && data.payload.eligibleAudienceCount >= 0
-          && data.payload.eligibleAudienceCount <= 14
+          && data.payload.eligibleAudienceCount <= 6
           && data.payload.connectedAudienceCount is int
           && data.payload.connectedAudienceCount >= 0
           && data.payload.connectedAudienceCount <= data.payload.eligibleAudienceCount)
@@ -617,6 +629,8 @@ service cloud.firestore {
           && ((data.payload.reason == 'disconnect-grace-expired'
               && isUuid(data.payload.votingWindowId))
             || (data.payload.reason == 'loading-failed'
+              && data.payload.votingWindowId == null)
+            || (data.payload.reason == 'pending-expired'
               && data.payload.votingWindowId == null)));
     }
 
@@ -728,12 +742,14 @@ service cloud.firestore {
       let membership = participant(worldId, gameId, data.actorSessionId);
       return (data.kind == 'join-as-performer'
           && current.status == 'pending'
-          && current.phase == null)
+          && current.phase == null
+          && current.pendingEndsAt > request.time)
         || (data.kind == 'join-as-audience'
           && current.status == 'pending'
           && current.phase == null
+          && current.pendingEndsAt > request.time
           && current.rightPerformerSessionId is string
-          && current.participantCount < 16
+          && current.participantCount < 8
           && gameCommand(worldId, gameId, data.payload.audienceOfferCommandId).kind == 'join-as-performer'
           && gameCommand(worldId, gameId, data.payload.audienceOfferCommandId).actorSessionId == data.actorSessionId)
         || (data.kind == 'leave-game' && current.status == 'pending')
@@ -743,6 +759,7 @@ service cloud.firestore {
         || (data.kind == 'start-loading'
           && current.status == 'pending'
           && current.phase == null
+          && current.pendingEndsAt > request.time
           && current.rightPerformerSessionId is string)
         || (data.kind == 'begin-reveal'
           && current.status == 'loading'
@@ -809,7 +826,12 @@ service cloud.firestore {
               ).disconnectGraceEndsAt <= request.time)
             || (data.payload.reason == 'loading-failed'
               && data.actorSessionId == current.coordinatorSessionId
-              && current.status == 'loading')))
+              && current.status == 'loading')
+            || (data.payload.reason == 'pending-expired'
+              && data.actorSessionId == current.coordinatorSessionId
+              && current.status == 'pending'
+              && current.phase == null
+              && current.pendingEndsAt <= request.time)))
         || (data.kind == 'return-to-lobby'
           && current.status == 'in-game'
           && current.phase == 'report'
@@ -847,6 +869,8 @@ service cloud.firestore {
             && ((data.payload.reason == 'disconnect-grace-expired'
                 && isUuid(data.payload.votingWindowId))
               || (data.payload.reason == 'loading-failed'
+                && data.payload.votingWindowId == null)
+              || (data.payload.reason == 'pending-expired'
                 && data.payload.votingWindowId == null))
             && isActiveGameData(current)
             && commandMatchesGame(data, current, worldId, gameId)
@@ -1020,6 +1044,7 @@ service cloud.firestore {
         'audienceCount',
         'catalogVersion',
         'createdAt',
+        'pendingEndsAt',
         'updatedAt',
         'endedAt',
         'returnToLobbyAt',
@@ -1055,16 +1080,17 @@ service cloud.firestore {
         && data.revision >= 0
         && data.participantCount is int
         && data.participantCount >= 1
-        && data.participantCount <= 16
+        && data.participantCount <= 8
         && data.audienceCount is int
         && data.audienceCount >= 0
-        && data.audienceCount <= 14
+        && data.audienceCount <= 6
         && data.participantCount == data.audienceCount + 2
         && data.rightPerformerSessionId is string
         && data.rightPerformerSessionId != data.leftPerformerSessionId
         && data.catalogVersion is int
         && data.catalogVersion >= 1
         && data.createdAt is timestamp
+        && data.pendingEndsAt == data.createdAt + duration.value(60, 's')
         && data.updatedAt is timestamp;
     }
 
@@ -1088,12 +1114,14 @@ service cloud.firestore {
         && data.participantCount == 1
         && data.audienceCount == 0
         && data.catalogVersion == accepted.payload.catalogVersion
-        && data.createdAt == request.time
-        && data.updatedAt == request.time
+        && isNearRequestTime(data.createdAt)
+        && data.pendingEndsAt == data.createdAt + duration.value(60, 's')
+        && data.pendingEndsAt > request.time
+        && data.updatedAt == data.createdAt
         && data.endedAt == null
         && data.returnToLobbyAt == null
         && data.expiresAt == null
-        && data.purgeAt == null
+        && data.purgeAt == data.pendingEndsAt + duration.value(3600, 's')
         && data.endReason == null
         && data.status == 'pending'
         && data.phase == null
@@ -1146,8 +1174,13 @@ service cloud.firestore {
         && after.coordinatorSessionId == before.coordinatorSessionId
         && after.leftPerformerSessionId == before.leftPerformerSessionId
         && after.createdAt == before.createdAt
+        && after.pendingEndsAt == before.pendingEndsAt
         && after.catalogVersion == before.catalogVersion
-        && after.updatedAt == request.time;
+        && after.updatedAt == request.time
+        && (after.endedAt is timestamp
+          || (after.purgeAt == before.purgeAt
+            && after.purgeAt > after.pendingEndsAt
+            && after.purgeAt > after.updatedAt));
     }
 
     function validParticipantFields(data) {
@@ -1184,7 +1217,7 @@ service cloud.firestore {
         && ((data.disconnectedAt == null && data.disconnectGraceEndsAt == null)
           || (data.disconnectedAt is timestamp
             && data.disconnectGraceEndsAt == data.disconnectedAt + duration.value(15, 's')))
-        && ((data.expiresAt == null && data.purgeAt == null)
+        && ((data.expiresAt == null && data.purgeAt is timestamp)
           || hasExactPurgeDelay(data.expiresAt, data.purgeAt))
         && ((data.role == 'performer'
             && (data.performerSide == 'left' || data.performerSide == 'right')
@@ -1193,6 +1226,14 @@ service cloud.firestore {
           || (data.role == 'audience'
             && data.performerSide == null
             && data.voteEligible == (data.votingWindowId != null)));
+    }
+
+    function activeParticipantPurgeFollowsLifecycle(data) {
+      return data.expiresAt == null
+        && data.purgeAt > data.joinedAt
+        && (data.readyAt == null || data.purgeAt > data.readyAt)
+        && (data.disconnectGraceEndsAt == null
+          || data.purgeAt > data.disconnectGraceEndsAt);
     }
 
     function validParticipantCreate(worldId, gameId, playerSessionId) {
@@ -1204,8 +1245,10 @@ service cloud.firestore {
         && isCoordinator(worldId, current)
         && current.status == 'pending'
         && current.phase == null
+        && current.pendingEndsAt > request.time
         && data.expiresAt == null
-        && data.purgeAt == null
+        && data.purgeAt == current.purgeAt
+        && activeParticipantPurgeFollowsLifecycle(data)
         && data.joinedAt == request.time
         && data.readyAt == null
         && data.rosterRevision == current.revision
@@ -1255,7 +1298,8 @@ service cloud.firestore {
         && after.disconnectedAt == before.disconnectedAt
         && after.disconnectGraceEndsAt == before.disconnectGraceEndsAt
         && after.expiresAt == null
-        && after.purgeAt == null
+        && after.purgeAt == before.purgeAt
+        && activeParticipantPurgeFollowsLifecycle(after)
         && (after.readyAt == null || isNearRequestTime(after.readyAt))
         && changed.hasOnly(['readyAt', 'mediaConsent', 'mediaReadiness']);
     }
@@ -1282,7 +1326,8 @@ service cloud.firestore {
         && after.mediaConsent == before.mediaConsent
         && after.mediaReadiness == before.mediaReadiness
         && after.expiresAt == null
-        && after.purgeAt == null
+        && after.purgeAt == before.purgeAt
+        && activeParticipantPurgeFollowsLifecycle(after)
         && (
           (before.disconnectedAt == null
             && isNearRequestTime(after.disconnectedAt)
@@ -1314,7 +1359,11 @@ service cloud.firestore {
             && ended.endReason == 'creator-left')
           || (accepted.kind == 'abort-game'
             && accepted.payload.reason == 'loading-failed'
-            && ended.endReason == 'loading-failed'))
+            && ended.endReason == 'loading-failed')
+          || (accepted.kind == 'abort-game'
+            && accepted.payload.reason == 'pending-expired'
+            && ended.status == 'pending'
+            && ended.endReason == 'pending-expired'))
         && ownsSession(worldId, accepted.actorSessionId)
         && validParticipantValue(after, playerSessionId)
         && after.expiresAt == ended.expiresAt
@@ -1351,13 +1400,14 @@ service cloud.firestore {
       let changed = after.diff(before).affectedKeys();
       return before.status == 'pending'
         && after.status == 'pending'
+        && before.pendingEndsAt > request.time
         && before.phase == null
         && after.phase == null
         && validGameUpdateBase(worldId, gameId)
         && isCoordinator(worldId, before)
         && isActiveGameData(after)
         && after.participantCount == before.participantCount + 1
-        && after.participantCount <= 16
+        && after.participantCount <= 8
         && after.preparationStartedAt == null
         && after.preparationEndsAt == null
         && after.phaseStartedAt == null
@@ -1384,7 +1434,7 @@ service cloud.firestore {
             && before.rightPerformerSessionId is string
             && after.rightPerformerSessionId == before.rightPerformerSessionId
             && after.audienceCount == before.audienceCount + 1
-            && after.audienceCount <= 14
+            && after.audienceCount <= 6
             && joined.role == 'audience'
             && joined.performerSide == null)
         )
@@ -1488,6 +1538,36 @@ service cloud.firestore {
         ]);
     }
 
+    function validPendingExpiryEnd(worldId, gameId) {
+      let before = resource.data;
+      let after = request.resource.data;
+      let accepted = gameCommand(worldId, gameId, after.lastAcceptedCommandId);
+      let changed = after.diff(before).affectedKeys();
+      return before.status == 'pending'
+        && after.status == 'pending'
+        && before.phase == null
+        && after.phase == null
+        && before.pendingEndsAt <= request.time
+        && abortCommandMatches(worldId, gameId, before, after)
+        && accepted.payload.reason == 'pending-expired'
+        && validGameUpdateBase(worldId, gameId)
+        && isNearRequestTime(after.endedAt)
+        && after.returnToLobbyAt == after.endedAt
+        && after.expiresAt == after.endedAt
+        && hasExactPurgeDelay(after.expiresAt, after.purgeAt)
+        && after.endReason == 'pending-expired'
+        && changed.hasOnly([
+          'revision',
+          'updatedAt',
+          'endedAt',
+          'returnToLobbyAt',
+          'expiresAt',
+          'purgeAt',
+          'endReason',
+          'lastAcceptedCommandId'
+        ]);
+    }
+
     function preservesFrozenGame(before, after) {
       return !after.diff(before).affectedKeys().hasAny([
         'rightPerformerSessionId',
@@ -1530,6 +1610,7 @@ service cloud.firestore {
       let accepted = gameCommand(worldId, gameId, after.lastAcceptedCommandId);
       return before.status == 'pending'
         && before.phase == null
+        && before.pendingEndsAt > request.time
         && after.status == 'loading'
         && after.phase == null
         && validGameUpdateBase(worldId, gameId)
@@ -1737,7 +1818,7 @@ service cloud.firestore {
       let denominator = value.receivedBallotCount * 1000;
       return value.eligibleAudienceCount is int
         && value.eligibleAudienceCount >= 0
-        && value.eligibleAudienceCount <= 14
+        && value.eligibleAudienceCount <= 6
         && value.connectedAudienceCount is int
         && value.connectedAudienceCount >= 0
         && value.connectedAudienceCount <= value.eligibleAudienceCount
@@ -1962,11 +2043,14 @@ service cloud.firestore {
         && after.audienceCount == before.audienceCount
         && after.catalogVersion == before.catalogVersion
         && after.createdAt == before.createdAt
+        && after.pendingEndsAt == before.pendingEndsAt
         && after.updatedAt == request.time
         && after.endedAt == null
         && after.returnToLobbyAt == null
         && after.expiresAt == null
-        && after.purgeAt == null
+        && after.purgeAt == before.purgeAt
+        && after.purgeAt > after.pendingEndsAt
+        && after.purgeAt > after.updatedAt
         && after.endReason == null
         && after.preparationStartedAt == before.preparationStartedAt
         && after.preparationEndsAt == before.preparationEndsAt
@@ -2013,6 +2097,12 @@ service cloud.firestore {
             && target.disconnectGraceEndsAt <= request.time
             && isUuid(accepted.payload.votingWindowId))
           || (accepted.payload.reason == 'loading-failed'
+            && accepted.actorSessionId == before.coordinatorSessionId
+            && accepted.payload.votingWindowId == null)
+          || (accepted.payload.reason == 'pending-expired'
+            && before.status == 'pending'
+            && before.phase == null
+            && before.pendingEndsAt <= request.time
             && accepted.actorSessionId == before.coordinatorSessionId
             && accepted.payload.votingWindowId == null));
     }
@@ -2164,7 +2254,8 @@ service cloud.firestore {
         && after.disconnectedAt == before.disconnectedAt
         && after.disconnectGraceEndsAt == before.disconnectGraceEndsAt
         && after.expiresAt == null
-        && after.purgeAt == null
+        && after.purgeAt == before.purgeAt
+        && activeParticipantPurgeFollowsLifecycle(after)
         && changed.hasOnly(['voteEligible', 'votingWindowId']);
     }
 
@@ -2223,7 +2314,8 @@ service cloud.firestore {
         && data.submittedAt == request.time
         && data.updatedAt == request.time
         && data.expiresAt == null
-        && data.purgeAt == null
+        && data.purgeAt == game(worldId, gameId).purgeAt
+        && data.purgeAt > data.updatedAt
         && validVoteWindow(worldId, gameId, playerSessionId, data);
     }
 
@@ -2246,7 +2338,8 @@ service cloud.firestore {
         && after.submittedAt == before.submittedAt
         && after.updatedAt == request.time
         && after.expiresAt == null
-        && after.purgeAt == null
+        && after.purgeAt == before.purgeAt
+        && after.purgeAt > after.updatedAt
         && changed.hasOnly(['positionMilli', 'commandId', 'updatedAt']);
     }
 
@@ -2262,7 +2355,7 @@ service cloud.firestore {
       let changed = after.diff(before).affectedKeys();
       return validVoteFields(after)
         && before.expiresAt == null
-        && before.purgeAt == null
+        && before.purgeAt is timestamp
         && after.playerSessionId == playerSessionId
         && after.gameId == gameId
         && ended.endedAt is timestamp
@@ -2274,7 +2367,11 @@ service cloud.firestore {
             && ended.endReason == 'creator-left')
           || (accepted.kind == 'abort-game'
             && accepted.payload.reason == 'loading-failed'
-            && ended.endReason == 'loading-failed'))
+            && ended.endReason == 'loading-failed')
+          || (accepted.kind == 'abort-game'
+            && accepted.payload.reason == 'pending-expired'
+            && ended.status == 'pending'
+            && ended.endReason == 'pending-expired'))
         && ownsSession(worldId, accepted.actorSessionId)
         && after.expiresAt == ended.expiresAt
         && after.purgeAt == ended.purgeAt
@@ -2509,13 +2606,14 @@ service cloud.firestore {
         allow list: if isAnonymousAuth()
           && resource.data.status == 'pending'
           && resource.data.endedAt == null
-          && request.query.limit <= 20;
+          && request.query.limit <= 8;
         allow create: if validPendingGameCreate(worldId, gameId);
         allow update: if
           (resource.data.status == 'pending'
             && request.resource.data.status == 'pending'
             && ((request.resource.data.endedAt is timestamp
-                && validPendingCreatorEnd(worldId, gameId))
+                && (validPendingCreatorEnd(worldId, gameId)
+                  || validPendingExpiryEnd(worldId, gameId)))
               || (request.resource.data.participantCount
                   < resource.data.participantCount
                 && validPendingLeaveUpdate(worldId, gameId))
@@ -2558,7 +2656,9 @@ service cloud.firestore {
 
         match /participants/{playerSessionId} {
           allow get: if isAnonymousAuth();
-          allow list: if isAnonymousAuth() && request.query.limit <= 16;
+          allow list: if isAnonymousAuth()
+            && resource.data.expiresAt == null
+            && request.query.limit <= 8;
           allow create: if validParticipantCreate(
             worldId,
             gameId,
@@ -2636,7 +2736,7 @@ service cloud.firestore {
           allow get: if ownsSession(worldId, playerSessionId)
             || isCoordinator(worldId, game(worldId, gameId));
           allow list: if isCoordinator(worldId, game(worldId, gameId))
-            && request.query.limit <= 14;
+            && request.query.limit <= 6;
           allow create: if validVoteCreate(worldId, gameId, playerSessionId);
           allow update: if (request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'positionMilli',

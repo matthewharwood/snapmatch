@@ -57,6 +57,24 @@ quiet_search 'memoryLocalCache\(\)' \
   turbo/generators/templates/app/app/state/remote/firebase-client.ts ||
   fail "the app template must initialize Firestore with memoryLocalCache()"
 
+quiet_search 'MAX_GAME_PARTICIPANTS = 8' packages/schemas/src/domain.ts ||
+  fail "the MVP room contract must remain capped at eight participants"
+quiet_search 'MAX_GAME_AUDIENCE = MAX_GAME_PARTICIPANTS - 2' packages/schemas/src/domain.ts ||
+  fail "the eight-seat room must reserve exactly two performer seats"
+quiet_search 'PENDING_GAME_DURATION_MS = 60_000' packages/schemas/src/domain.ts ||
+  fail "pending Games must keep the authoritative 60-second deadline"
+quiet_search 'timestampMilliseconds\(session\.purgeAt\) <= leaseExpiresAt' \
+  packages/schemas/src/domain.ts ||
+  fail "active PlayerSessions must keep a non-null purge schedule beyond their lease"
+quiet_search 'Active Game cleanup must remain later than its deadline and latest update' \
+  packages/schemas/src/domain.ts ||
+  fail "active Games must keep a purge schedule beyond pendingEndsAt"
+quiet_search 'PLAYER\.\$\{suffix\}' apps/web/app/state/remote/snapmatch-session-runtime.ts ||
+  fail "the current app must derive the automatic PLAYER.##### session label"
+quiet_search 'PLAYER\.\$\{suffix\}' \
+  turbo/generators/templates/app/app/state/remote/snapmatch-session-runtime.ts ||
+  fail "the app template must derive the automatic PLAYER.##### session label"
+
 quiet_search 'metadata\.fromCache \|\| metadata\.hasPendingWrites' \
   apps/web/app/state/remote/firestore-listener.ts ||
   fail "authoritative listeners must reject cached and latency-compensated snapshots"
