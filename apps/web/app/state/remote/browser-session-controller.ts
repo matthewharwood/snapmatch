@@ -22,7 +22,7 @@ import {
 } from "./snapmatch-session-runtime";
 
 export type BrowserSessionController = {
-  start: (displayName: unknown) => Promise<PublicSession>;
+  start: (displayName?: unknown) => Promise<PublicSession>;
   resumeStored: () => Promise<PublicSession | null>;
   heartbeat: SnapmatchSessionRuntime["heartbeat"];
   abandon: SnapmatchSessionRuntime["abandon"];
@@ -44,7 +44,7 @@ export type BrowserSessionControllerOptions = {
 
 function parseStoredStartup(
   storage: SessionStoragePort,
-): { state: "claim"; displayName: string } | { state: "retirement-pending" } | null {
+): { state: "claim" } | { state: "retirement-pending" } | null {
   const encoded = storage.getItem(SESSION_CLAIM_STORAGE_KEY);
   if (encoded === null) return null;
   try {
@@ -53,7 +53,7 @@ function parseStoredStartup(
       return { state: "retirement-pending" };
     }
     const parsed = StoredSessionClaimSchema.safeParse(raw);
-    if (parsed.success) return { state: "claim", displayName: parsed.data.displayName };
+    if (parsed.success) return { state: "claim" };
   } catch {
     // The runtime never receives an unparsed sessionStorage value.
   }
@@ -124,7 +124,7 @@ export function createBrowserSessionController(
         await runtime.drainRetirements();
         return null;
       }
-      return runtime.start(stored.displayName);
+      return runtime.start();
     },
     heartbeat: runtime.heartbeat,
     abandon: runtime.abandon,

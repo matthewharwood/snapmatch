@@ -5,8 +5,11 @@ import {
   CommandSchema,
   type CommittedReplicaRecord,
   CURRENT_SCHEMA_VERSION,
+  type Game,
+  GameIdSchema,
   GameSchema,
   gamePath,
+  MAX_GAME_PARTICIPANTS,
   ParticipantSchema,
   type PlayerSession,
   PlayerSessionSchema,
@@ -38,6 +41,7 @@ import {
   doc,
   documentId,
   type Firestore,
+  getDocFromServer,
   limit,
   onSnapshot,
   orderBy,
@@ -64,6 +68,7 @@ type ReplicaEntityType = CommittedReplicaRecord["entityType"];
 type TombstoneEntityType = "session-binding" | "player-session" | "game" | "participant" | "vote";
 
 export const COORDINATOR_COMMAND_PAGE_SIZE = 50;
+export const PENDING_GAME_PAGE_SIZE = 8;
 
 export type CoordinatorCommandPageEntry<Cursor> = {
   cursor: Cursor;
@@ -384,6 +389,80 @@ export type NamespaceRepository = {
   ) => Unsubscribe;
 };
 
+export type PendingGameDiscovery = {
+  game: Game;
+  state: DurableNamespaceState;
+};
+
+/**
+ * Resolves a deep-linked pending Game by its exact ID. The server document is
+ * validated and committed to the lobby replica before the caller may publish
+ * it into Jotai or enqueue a join command.
+ */
+export async function discoverPendingGame(
+  firestore: Firestore,
+  rawNamespace: unknown,
+  rawGameId: unknown,
+): Promise<PendingGameDiscovery | null> {
+  const namespace = ReplicaNamespaceSchema.parse(rawNamespace);
+  if (namespace.gameId !== null) {
+    throw new Error("Invite discovery requires the active lobby namespace");
+  }
+  const gameId = GameIdSchema.parse(rawGameId);
+  const path = gamePath(namespace.worldId, gameId);
+  const snapshot = await getDocFromServer(doc(firestore, path));
+  if (!snapshot.exists()) return null;
+
+  const observedAt = nowResolved();
+  let game: Game;
+  try {
+    game = decodeFirestoreDocument(GameSchema, snapshot.data());
+  } catch (error) {
+    await quarantineRemotePayload({
+      namespace,
+      sourceStore: "firestore-invite",
+      sourceKey: path,
+      raw: snapshot.data(),
+      evidence: asError(error).message.slice(0, 2_000),
+      observedAt,
+    });
+    throw error;
+  }
+  if (
+    game.id !== gameId ||
+    game.worldId !== namespace.worldId ||
+    game.status !== "pending" ||
+    game.endedAt !== null ||
+    game.pendingEndsAt.epochMilliseconds <= observedAt.epochMilliseconds
+  ) {
+    return null;
+  }
+
+  const currentState = await readNamespaceState(namespace.namespaceKey);
+  const priorRevision = currentState.syncCheckpoint?.lastServerRevision ?? null;
+  const lastServerRevision = RevisionSchema.parse(
+    priorRevision === null ? game.revision : Math.max(priorRevision, game.revision),
+  );
+  await applyAuthoritativeState({
+    namespace,
+    events: [toReplicaUpsert(namespace, path, "game", game)],
+    receipt: null,
+    projectionCheckpoint: currentState.projectionCheckpoint,
+    syncCheckpoint: SyncCheckpointSchema.parse({
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      ...namespace,
+      listenerGeneration: currentState.syncCheckpoint?.listenerGeneration ?? 0,
+      lastServerRevision,
+      lastReceiptId: currentState.syncCheckpoint?.lastReceiptId ?? null,
+      lastSuccessfulSyncAt: observedAt,
+      retryCount: 0,
+      nextRetryAt: null,
+    }),
+    observedAt,
+  });
+  return { game, state: await readNamespaceState(namespace.namespaceKey) };
+}
+
 /**
  * Starts the bounded, generation-scoped Firestore listener set for one Auth /
  * session / current-Game namespace. Call stop and await it before switching.
@@ -563,7 +642,11 @@ export function subscribeNamespaceRepository(
     );
     listeners.add(
       subscribeConfirmedQuery(
-        query(collection(options.firestore, `${currentGamePath}/participants`), limit(16)),
+        query(
+          collection(options.firestore, `${currentGamePath}/participants`),
+          where("expiresAt", "==", null),
+          limit(MAX_GAME_PARTICIPANTS),
+        ),
         ParticipantSchema,
         {
           ...common,
@@ -585,8 +668,8 @@ export function subscribeNamespaceRepository(
           collection(options.firestore, `${worldPath(namespace.worldId)}/games`),
           where("status", "==", "pending"),
           where("endedAt", "==", null),
-          orderBy("createdAt", "desc"),
-          limit(20),
+          orderBy("pendingEndsAt", "desc"),
+          limit(PENDING_GAME_PAGE_SIZE),
         ),
         GameSchema,
         {

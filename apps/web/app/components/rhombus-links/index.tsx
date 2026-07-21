@@ -1,39 +1,39 @@
-import { Typography } from "~/components/typography";
 import { defineComponent } from "~/lib/define-component";
 
-import { RhombusLinkPropsSchema, RhombusLinksPropsSchema } from "./schema";
+import { RhombusLinksPropsSchema, RhombusSlotPropsSchema } from "./schema";
 
-export const RhombusLink = defineComponent(RhombusLinkPropsSchema, (props) => (
-  <a
-    aria-label={props.accessibleLabel}
-    className="block aspect-[1.607] w-full -skew-x-[15deg] border-[3px] border-black bg-white transition-colors hover:bg-black hover:text-white focus-visible:bg-black focus-visible:text-white focus-visible:outline-3 focus-visible:outline-offset-4 focus-visible:outline-black"
-    href={props.href}
-  >
-    <span className="flex size-full skew-x-[15deg] items-end justify-center gap-8 px-5 pb-4">
-      {props.leadingLabel ? (
-        <Typography as="span" variant="label">
-          {props.leadingLabel}
-        </Typography>
-      ) : null}
-      {props.trailingLabel ? (
-        <Typography as="span" variant="label">
-          {props.trailingLabel}
-        </Typography>
-      ) : null}
-    </span>
-  </a>
-));
+const slotClasses =
+  "block aspect-[3/5] w-full skew-y-[14deg] border-[3px] border-black bg-white focus-visible:outline-3 focus-visible:outline-offset-4 focus-visible:outline-black";
+
+export const RhombusSlot = defineComponent(RhombusSlotPropsSchema, (props) =>
+  props.kind === "link" ? (
+    <a
+      aria-label={props.accessibleLabel}
+      className={`${slotClasses} transition-colors hover:bg-black focus-visible:bg-black`}
+      href={props.href}
+    >
+      <span className="sr-only">{props.accessibleLabel}</span>
+    </a>
+  ) : (
+    <span
+      aria-label={props.accessibleLabel}
+      className={slotClasses}
+      data-state={props.state}
+      role="img"
+    />
+  ),
+);
 
 export const RhombusLinks = defineComponent(RhombusLinksPropsSchema, (props) => (
   <section
     aria-label={props.label}
-    className="mt-auto px-[clamp(1.5rem,4vw,4rem)] pt-16 pb-[clamp(2rem,11.5svh,8rem)]"
+    className="flex items-center justify-center px-[clamp(2.25rem,5vw,5rem)] py-[clamp(3rem,7svh,6rem)]"
     id={props.id}
   >
-    <ul className="mx-auto grid w-full max-w-[42rem] grid-cols-2 gap-x-[clamp(1rem,2.6vw,2.8125rem)] gap-y-6 xl:max-w-[76rem] xl:grid-cols-4">
-      {props.links.map((link) => (
-        <li key={link.id}>
-          <RhombusLink {...link} />
+    <ul className="grid w-full max-w-[16rem] grid-cols-2 gap-x-[clamp(1rem,2vw,2rem)] gap-y-[clamp(1rem,2svh,2rem)] xl:max-w-[18rem]">
+      {props.slots.map((slot) => (
+        <li key={slot.id}>
+          <RhombusSlot {...slot} />
         </li>
       ))}
     </ul>

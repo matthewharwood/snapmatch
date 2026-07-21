@@ -7,6 +7,6 @@ import { RhombusLinksPropsSchema } from "~/components/rhombus-links/schema";
 export const LandingPagePropsSchema = z.object({
   navigation: LandingNavPropsSchema,
   hero: LandingHeroPropsSchema,
-  rooms: RhombusLinksPropsSchema,
+  games: RhombusLinksPropsSchema,
 });
 export type LandingPageProps = z.infer<typeof LandingPagePropsSchema>;

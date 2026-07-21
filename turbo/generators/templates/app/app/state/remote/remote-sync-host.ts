@@ -1,6 +1,8 @@
 import {
   type ActiveSessionPointer,
   buildReplicaNamespaceKey,
+  type Command,
+  type Game,
   type PlayerSession,
   ReplicaNamespaceSchema,
   ResolvedTimestampSchema,
@@ -14,6 +16,8 @@ import { firebaseEnv } from "~/env";
 import {
   activeSessionPointerAtom,
   appStore,
+  currentPlayerSessionAtom,
+  enqueueOptimisticCommandAtom,
   reconcileDurableProjectionAtom,
   remoteProjectionAtom,
   syncLifecycleAtom,
@@ -25,6 +29,7 @@ import {
   type BrowserSessionController,
   createBrowserSessionController,
 } from "./browser-session-controller";
+import { getFirestoreClient } from "./firebase-client";
 import { pointerForConfirmedPlayerSession } from "./player-pointer-transition";
 import {
   createProspectiveGameSyncLane,
@@ -37,6 +42,12 @@ import {
   type SessionSyncPort,
   type SharedSessionSyncLane,
 } from "./shared-session-sync-lane";
+import { discoverPendingGame } from "./snapmatch-firestore-repository";
+import {
+  type GameCommandIntent,
+  prepareGameCommand,
+  waitForGameCommandSettlement as waitForDurableGameCommandSettlement,
+} from "./snapmatch-game-command";
 import {
   createRemoteSyncCoordinator,
   type RemoteSyncCoordinator,
@@ -298,7 +309,7 @@ export const remoteSessionSyncPort: SessionSyncPort = {
 };
 
 /** Route controllers call this only after the root hydration boundary resolves. */
-export async function startBrowserSession(displayName: unknown) {
+export async function startBrowserSession(displayName?: unknown) {
   const controller = getBrowserSessionController();
   if (controller === null) throw new Error("Remote session state is disabled");
   return controller.start(displayName);
@@ -308,6 +319,57 @@ export async function abandonBrowserSession(reason?: "user-request" | "session-r
   const controller = getBrowserSessionController();
   if (controller === null) throw new Error("Remote session state is disabled");
   return controller.abandon(reason);
+}
+
+/**
+ * The UI submits intent here; command identity, hashing, IDB persistence, and
+ * sender wake-up remain behind the application boundary.
+ */
+export async function submitGameCommandIntent(intent: GameCommandIntent): Promise<Command> {
+  if (!firebaseEnv.domainSyncEnabled) throw new Error("Remote Game state is disabled");
+  const pointer = appStore.get(activeSessionPointerAtom);
+  if (pointer === null) throw new Error("A Player session is required before entering a Game");
+  const player = appStore.get(currentPlayerSessionAtom);
+  if (player === null) throw new Error("Wait for the Player session to be confirmed");
+  if (intent.kind === "leave-game" ? player.state !== "game" : player.state !== "lobby") {
+    throw new Error("The Player session is not in the required Game lifecycle state");
+  }
+  const prepared = await prepareGameCommand(pointer, intent);
+  await appStore.set(enqueueOptimisticCommandAtom, prepared.persistence);
+  wakeRemoteSync();
+  return prepared.command;
+}
+
+/** Resolves only after the exact durable receipt (or terminal local failure) is observable. */
+export async function waitForGameCommandSettlement(command: Command, signal?: AbortSignal) {
+  const pointer = appStore.get(activeSessionPointerAtom);
+  if (pointer === null) throw new Error("A Player session is required to settle a Game command");
+  return waitForDurableGameCommandSettlement(
+    pointer,
+    command,
+    signal === undefined ? {} : { signal },
+  );
+}
+
+/** Hydrates an exact invite through Firestore -> Zod -> IDB -> Jotai. */
+export async function discoverInvitedGame(gameId: unknown): Promise<Game | null> {
+  if (!firebaseEnv.domainSyncEnabled) throw new Error("Remote Game state is disabled");
+  const pointer = appStore.get(activeSessionPointerAtom);
+  if (pointer === null) throw new Error("A Player session is required before joining a Game");
+  const player = appStore.get(currentPlayerSessionAtom);
+  if (player === null || player.state !== "lobby") {
+    throw new Error("Wait for the lobby Player session to be confirmed");
+  }
+  if (pointer.gameId !== null) throw new Error("Leave the active Game before opening an invite");
+  const firestore = getFirestoreClient();
+  if (firestore === null) throw new Error("Firestore is unavailable");
+  const namespace = lobbyNamespace(pointer);
+  const discovery = await discoverPendingGame(firestore, namespace, gameId);
+  if (discovery === null) return null;
+  if (appStore.get(activeSessionPointerAtom)?.namespaceKey === namespace.namespaceKey) {
+    appStore.set(reconcileDurableProjectionAtom, discovery.state);
+  }
+  return discovery.game;
 }
 
 /** Wake every durable sender; prospective Game state remains projection-free. */
@@ -333,7 +395,10 @@ export function usePostHydrationRuntime(hydratedState: HydratedState): void {
   useEffect(() => {
     const controller = getBrowserSessionController();
     if (controller === null) return;
-    void controller.resumeStored().catch(publishOffline);
+    void controller
+      .resumeStored()
+      .then((session) => session ?? controller.start())
+      .catch(publishOffline);
     return () => {
       void controller.stop().catch(publishOffline);
     };

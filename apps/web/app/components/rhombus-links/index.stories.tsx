@@ -10,28 +10,54 @@ const meta = {
   args: {
     id: "rooms",
     label: "Open rooms",
-    links: [
+    slots: [
       {
         id: "room-one",
+        kind: "link",
         href: "#room-one",
-        accessibleLabel: "Spectate or join room one",
-        leadingLabel: "SPECTATE",
-        trailingLabel: "JOIN",
+        accessibleLabel: "Join open game one",
       },
       {
         id: "room-two",
+        kind: "link",
         href: "#room-two",
-        accessibleLabel: "Open room two",
+        accessibleLabel: "Join open game two",
       },
       {
         id: "room-three",
-        href: "#room-three",
-        accessibleLabel: "Open room three",
+        kind: "placeholder",
+        state: "empty",
+        accessibleLabel: "No game in slot three",
       },
       {
         id: "room-four",
-        href: "#room-four",
-        accessibleLabel: "Open room four",
+        kind: "placeholder",
+        state: "empty",
+        accessibleLabel: "No game in slot four",
+      },
+      {
+        id: "room-five",
+        kind: "placeholder",
+        state: "empty",
+        accessibleLabel: "No game in slot five",
+      },
+      {
+        id: "room-six",
+        kind: "placeholder",
+        state: "empty",
+        accessibleLabel: "No game in slot six",
+      },
+      {
+        id: "room-seven",
+        kind: "placeholder",
+        state: "empty",
+        accessibleLabel: "No game in slot seven",
+      },
+      {
+        id: "room-eight",
+        kind: "placeholder",
+        state: "empty",
+        accessibleLabel: "No game in slot eight",
       },
     ],
   },

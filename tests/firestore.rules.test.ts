@@ -1,4 +1,12 @@
-import { afterAll, beforeAll, beforeEach, describe, setDefaultTimeout, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import { readFile } from "node:fs/promises";
 import {
   assertFails,
@@ -15,6 +23,7 @@ import {
   getDoc,
   getDocs,
   limit,
+  orderBy,
   query,
   serverTimestamp,
   setDoc,
@@ -192,7 +201,7 @@ function playerFixture(
     lastSeenAt,
     leaseExpiresAt: addMilliseconds(lastSeenAt, 90_000),
     expiresAt: null,
-    purgeAt: null,
+    purgeAt: timestamp(now + 2 * 60 * 60 * 1000),
     mediaReadiness: "live",
   };
 }
@@ -214,6 +223,7 @@ function participantFixture(
     voteEligible?: boolean;
     votingWindowId?: string | null;
     disconnectedAt?: Timestamp | null;
+    purgeAt?: Timestamp;
     now?: number;
   },
 ): DocumentData {
@@ -236,7 +246,7 @@ function participantFixture(
     disconnectedAt,
     disconnectGraceEndsAt: disconnectedAt === null ? null : addMilliseconds(disconnectedAt, 15_000),
     expiresAt: null,
-    purgeAt: null,
+    purgeAt: options.purgeAt ?? timestamp(now + 60 * 60 * 1000),
   };
 }
 
@@ -316,6 +326,8 @@ function mediaPolicy(key: "loading" | GamePhase): DocumentData {
 }
 
 function gameCommon(now = Date.now(), revision = 5): DocumentData {
+  const createdAt = timestamp(now - 120_000);
+  const pendingEndsAt = addMilliseconds(createdAt, 60_000);
   return {
     id: GAME_ID,
     worldId: WORLD_ID,
@@ -328,12 +340,13 @@ function gameCommon(now = Date.now(), revision = 5): DocumentData {
     participantCount: 3,
     audienceCount: 1,
     catalogVersion: 1,
-    createdAt: timestamp(now - 120_000),
+    createdAt,
+    pendingEndsAt,
     updatedAt: timestamp(now - 5_000),
     endedAt: null,
     returnToLobbyAt: null,
     expiresAt: null,
-    purgeAt: null,
+    purgeAt: addMilliseconds(pendingEndsAt, 60 * 60 * 1000),
     endReason: null,
     lastAcceptedCommandId: OLD_COMMAND_ID,
   };
@@ -345,11 +358,16 @@ function pendingGameFixture(
   const now = options.now ?? Date.now();
   const right = options.right ?? true;
   const audienceCount = options.audienceCount ?? 0;
+  const createdAt = timestamp(now - 30_000);
+  const pendingEndsAt = addMilliseconds(createdAt, 60_000);
   return {
     ...gameCommon(now, options.revision ?? 0),
     rightPerformerSessionId: right ? RIGHT.sessionId : null,
     participantCount: 1 + (right ? 1 : 0) + audienceCount,
     audienceCount,
+    createdAt,
+    pendingEndsAt,
+    purgeAt: addMilliseconds(pendingEndsAt, 60 * 60 * 1000),
     status: "pending",
     phase: null,
     preparationStartedAt: null,
@@ -547,7 +565,11 @@ function acceptedReceipt(command: DocumentData, revision: number | null): Docume
   };
 }
 
-function voteFixture(command: DocumentData, positionMilli = 250): DocumentData {
+function voteFixture(
+  command: DocumentData,
+  positionMilli = 250,
+  purgeAt: Timestamp = command.purgeAt,
+): DocumentData {
   return {
     schemaVersion: 1,
     playerSessionId: AUDIENCE.sessionId,
@@ -560,7 +582,7 @@ function voteFixture(command: DocumentData, positionMilli = 250): DocumentData {
     submittedAt: timestamp(Date.now() - 500),
     updatedAt: timestamp(Date.now() - 500),
     expiresAt: null,
-    purgeAt: null,
+    purgeAt,
   };
 }
 
@@ -579,11 +601,11 @@ function coreEntries(game: DocumentData): SeedEntry[] {
     [gamePath(), game],
     [
       participantPath(LEFT.sessionId),
-      participantFixture(LEFT, { role: "performer", side: "left", now }),
+      participantFixture(LEFT, { role: "performer", side: "left", purgeAt: game.purgeAt, now }),
     ],
     [
       participantPath(RIGHT.sessionId),
-      participantFixture(RIGHT, { role: "performer", side: "right", now }),
+      participantFixture(RIGHT, { role: "performer", side: "right", purgeAt: game.purgeAt, now }),
     ],
     [
       participantPath(AUDIENCE.sessionId),
@@ -591,6 +613,7 @@ function coreEntries(game: DocumentData): SeedEntry[] {
         role: "audience",
         voteEligible: game.phase === "vote" || game.phase === "report",
         votingWindowId: VOTING_WINDOW_ID,
+        purgeAt: game.purgeAt,
         now,
       }),
     ],
@@ -639,6 +662,7 @@ describe("immutable sentinel and anonymous session boundary", () => {
     const firestore = anonymousFirestore(LEFT);
     const now = timestamp(Date.now());
     const expiresAt = fromNow(60 * 60 * 1000);
+    const purgeAt = addMilliseconds(expiresAt, 60 * 60 * 1000);
     const id = commandId(1);
     const command = commandFixture({
       id,
@@ -657,7 +681,7 @@ describe("immutable sentinel and anonymous session boundary", () => {
       tabClaimIdHash: HASH,
       createdAt: serverTimestamp(),
       expiresAt,
-      purgeAt: addMilliseconds(expiresAt, 60 * 60 * 1000),
+      purgeAt,
     });
     batch.set(doc(firestore, playerPath(LEFT.sessionId)), {
       ...playerFixture(LEFT, { state: "lobby", revision: 0 }),
@@ -665,6 +689,7 @@ describe("immutable sentinel and anonymous session boundary", () => {
       updatedAt: now,
       lastSeenAt: now,
       leaseExpiresAt: addMilliseconds(now, 90_000),
+      purgeAt,
       mediaReadiness: "permission-needed",
     });
     batch.set(
@@ -723,6 +748,25 @@ describe("immutable sentinel and anonymous session boundary", () => {
         state: "game",
         currentGameId: GAME_ID,
         gameRole: "performer-left",
+      }),
+    );
+
+    const shortPurgePlayer = {
+      ...lobby,
+      purgeAt: fromNow(60_000),
+    };
+    await testEnvironment.clearFirestore();
+    await seed([
+      [worldPath(), worldFixture(now)],
+      [bindingPath(LEFT.sessionId), bindingFixture(LEFT, now)],
+      [playerPath(LEFT.sessionId), shortPurgePlayer],
+    ]);
+    const laterHeartbeat = timestamp(Date.now());
+    await assertFails(
+      updateDoc(doc(firestore, playerPath(LEFT.sessionId)), {
+        updatedAt: laterHeartbeat,
+        lastSeenAt: laterHeartbeat,
+        leaseExpiresAt: addMilliseconds(laterHeartbeat, 90_000),
       }),
     );
   });
@@ -879,6 +923,18 @@ describe("typed immutable commands and receipts", () => {
       payload: { votingWindowId: VOTING_WINDOW_ID, positionMilli: 500 },
       notAfter: game.phaseEndsAt,
     });
+    const oversizedReport = commandFixture({
+      id: commandId(67),
+      actor: LEFT,
+      kind: "close-vote-and-publish-report",
+      game,
+      payload: {
+        votingWindowId: VOTING_WINDOW_ID,
+        eligibleAudienceCount: 7,
+        connectedAudienceCount: 7,
+      },
+      notAfter: game.phaseEndsAt,
+    });
 
     await assertFails(
       setDoc(
@@ -890,6 +946,12 @@ describe("typed immutable commands and receipts", () => {
       setDoc(
         doc(anonymousFirestore(LEFT), gameCommandPath(performer.commandId)),
         remoteCommandForWrite(performer),
+      ),
+    );
+    await assertFails(
+      setDoc(
+        doc(anonymousFirestore(LEFT), gameCommandPath(oversizedReport.commandId)),
+        remoteCommandForWrite(oversizedReport),
       ),
     );
   });
@@ -905,7 +967,7 @@ describe("typed immutable commands and receipts", () => {
       payload: { votingWindowId: VOTING_WINDOW_ID, positionMilli: 250 },
       notAfter: game.phaseEndsAt,
     });
-    const vote = voteFixture(command);
+    const vote = voteFixture(command, 250, game.purgeAt);
     await seed([
       ...coreEntries(game),
       [gameCommandPath(id), command],
@@ -955,10 +1017,15 @@ describe("pending roster and role assignment", () => {
     ]);
     const firestore = anonymousFirestore(LEFT);
     const id = commandId(20);
+    const createdAt = timestamp(now);
+    const pendingEndsAt = addMilliseconds(createdAt, 60_000);
+    const gamePurgeAt = addMilliseconds(pendingEndsAt, 60 * 60 * 1000);
     const pending = {
       ...pendingGameFixture({ right: false, revision: 0, now }),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
+      createdAt,
+      pendingEndsAt,
+      updatedAt: createdAt,
+      purgeAt: gamePurgeAt,
       lastAcceptedCommandId: id,
     };
     const command = commandFixture({
@@ -973,6 +1040,7 @@ describe("pending roster and role assignment", () => {
         role: "performer",
         side: "left",
         revision: 0,
+        purgeAt: gamePurgeAt,
         now,
       }),
       joinedAt: serverTimestamp(),
@@ -984,18 +1052,30 @@ describe("pending roster and role assignment", () => {
       },
       mediaReadiness: "permission-needed",
     };
-    const batch = writeBatch(firestore);
-    batch.set(doc(firestore, gameCommandPath(id)), remoteCommandForWrite(command));
-    batch.set(doc(firestore, gamePath()), pending);
-    batch.set(doc(firestore, participantPath(LEFT.sessionId)), participant);
-    batch.set(doc(firestore, playerPath(LEFT.sessionId)), {
+    const membership = {
       ...lobby,
       state: "game",
       currentGameId: GAME_ID,
       gameRole: "performer-left",
       revision: 1,
       updatedAt: serverTimestamp(),
+    };
+    const invalidBatch = writeBatch(firestore);
+    invalidBatch.set(doc(firestore, gameCommandPath(id)), remoteCommandForWrite(command));
+    invalidBatch.set(doc(firestore, gamePath()), {
+      ...pending,
+      pendingEndsAt: addMilliseconds(pendingEndsAt, 1),
     });
+    invalidBatch.set(doc(firestore, participantPath(LEFT.sessionId)), participant);
+    invalidBatch.set(doc(firestore, playerPath(LEFT.sessionId)), membership);
+    invalidBatch.set(doc(firestore, gameReceiptPath(id)), acceptedReceipt(command, 0));
+    await assertFails(invalidBatch.commit());
+
+    const batch = writeBatch(firestore);
+    batch.set(doc(firestore, gameCommandPath(id)), remoteCommandForWrite(command));
+    batch.set(doc(firestore, gamePath()), pending);
+    batch.set(doc(firestore, participantPath(LEFT.sessionId)), participant);
+    batch.set(doc(firestore, playerPath(LEFT.sessionId)), membership);
     batch.set(doc(firestore, gameReceiptPath(id)), acceptedReceipt(command, 0));
 
     await assertSucceeds(batch.commit());
@@ -1012,7 +1092,12 @@ describe("pending roster and role assignment", () => {
       payload: {},
     });
     const rightParticipant = {
-      ...participantFixture(RIGHT, { role: "performer", side: "right", revision: 1 }),
+      ...participantFixture(RIGHT, {
+        role: "performer",
+        side: "right",
+        revision: 1,
+        purgeAt: before.purgeAt,
+      }),
       readyAt: null,
       joinedAt: timestamp(Date.now()),
       mediaConsent: {
@@ -1082,6 +1167,55 @@ describe("pending roster and role assignment", () => {
         remoteCommandForWrite(late),
       ),
     );
+
+    const expiredPending = pendingGameFixture({
+      right: true,
+      audienceCount: 1,
+      revision: 2,
+      now: Date.now() - 61_000,
+    });
+    const expiredId = commandId(64);
+    const expired = commandFixture({
+      id: expiredId,
+      actor: OUTSIDER,
+      kind: "join-as-performer",
+      game: expiredPending,
+      payload: {},
+    });
+    await testEnvironment.clearFirestore();
+    await seedCore(expiredPending);
+    await assertFails(
+      setDoc(
+        doc(anonymousFirestore(OUTSIDER), gameCommandPath(expiredId)),
+        remoteCommandForWrite(expired),
+      ),
+    );
+
+    const full = pendingGameFixture({ right: true, audienceCount: 6, revision: 7 });
+    const fullOfferId = commandId(65);
+    const fullOffer = commandFixture({
+      id: fullOfferId,
+      actor: OUTSIDER,
+      kind: "join-as-performer",
+      game: full,
+      payload: {},
+    });
+    const overCapacityId = commandId(66);
+    const overCapacity = commandFixture({
+      id: overCapacityId,
+      actor: OUTSIDER,
+      kind: "join-as-audience",
+      game: full,
+      payload: { audienceOfferCommandId: fullOfferId },
+    });
+    await testEnvironment.clearFirestore();
+    await seed([...coreEntries(full), [gameCommandPath(fullOfferId), fullOffer]]);
+    await assertFails(
+      setDoc(
+        doc(anonymousFirestore(OUTSIDER), gameCommandPath(overCapacityId)),
+        remoteCommandForWrite(overCapacity),
+      ),
+    );
   });
 
   test("denies a forged third performer and all joins after roster lock", async () => {
@@ -1135,6 +1269,18 @@ describe("pending roster and role assignment", () => {
       updateDoc(doc(firestore, participantPath(AUDIENCE.sessionId)), {
         role: "performer",
         performerSide: "right",
+      }),
+    );
+
+    await testEnvironment.withSecurityRulesDisabled(async (context) => {
+      await updateDoc(doc(context.firestore(), participantPath(AUDIENCE.sessionId)), {
+        purgeAt: fromNow(-1_000),
+      });
+    });
+    await assertFails(
+      updateDoc(doc(firestore, participantPath(AUDIENCE.sessionId)), {
+        readyAt: timestamp(Date.now()),
+        mediaReadiness: "live",
       }),
     );
   });
@@ -1245,6 +1391,157 @@ describe("pending roster and role assignment", () => {
 
     await assertSucceeds(batch.commit());
   });
+
+  test("lets the creator leave and retire an elapsed pending game", async () => {
+    const before = pendingGameFixture({
+      right: true,
+      audienceCount: 1,
+      revision: 2,
+      now: Date.now() - 61_000,
+    });
+    const id = commandId(68);
+    const command = commandFixture({
+      id,
+      actor: LEFT,
+      kind: "leave-game",
+      game: before,
+      payload: {},
+    });
+    await seedCore(before);
+    const firestore = anonymousFirestore(LEFT);
+    await assertSucceeds(
+      setDoc(doc(firestore, gameCommandPath(id)), remoteCommandForWrite(command)),
+    );
+
+    const roster = [LEFT, RIGHT, AUDIENCE] as const;
+    const snapshots = await Promise.all(
+      roster.map(async (session) => ({
+        session,
+        player: (await getDoc(doc(firestore, playerPath(session.sessionId)))).data() ?? {},
+        participant:
+          (await getDoc(doc(firestore, participantPath(session.sessionId)))).data() ?? {},
+      })),
+    );
+    const endedAt = timestamp(Date.now());
+    const purgeAt = addMilliseconds(endedAt, 60 * 60 * 1000);
+    const batch = writeBatch(firestore);
+    batch.set(doc(firestore, gamePath()), {
+      ...before,
+      revision: 3,
+      updatedAt: serverTimestamp(),
+      endedAt,
+      returnToLobbyAt: endedAt,
+      expiresAt: endedAt,
+      purgeAt,
+      endReason: "creator-left",
+      lastAcceptedCommandId: id,
+    });
+    for (const snapshot of snapshots) {
+      batch.set(doc(firestore, playerPath(snapshot.session.sessionId)), {
+        ...snapshot.player,
+        state: "lobby",
+        currentGameId: null,
+        gameRole: null,
+        revision: (snapshot.player.revision as number) + 1,
+        updatedAt: serverTimestamp(),
+      });
+      batch.set(doc(firestore, participantPath(snapshot.session.sessionId)), {
+        ...snapshot.participant,
+        expiresAt: endedAt,
+        purgeAt,
+      });
+    }
+    batch.set(doc(firestore, gameReceiptPath(id)), acceptedReceipt(command, 3));
+
+    await assertSucceeds(batch.commit());
+  });
+
+  test("lets the coordinator abort and retire an elapsed pending game", async () => {
+    const active = pendingGameFixture({ right: true, audienceCount: 1, revision: 2 });
+    const earlyId = commandId(69);
+    const early = commandFixture({
+      id: earlyId,
+      actor: LEFT,
+      kind: "abort-game",
+      game: active,
+      payload: {
+        participantSessionId: LEFT.sessionId,
+        reason: "pending-expired",
+        votingWindowId: null,
+      },
+    });
+    await seedCore(active);
+    await assertFails(
+      setDoc(doc(anonymousFirestore(LEFT), gameCommandPath(earlyId)), remoteCommandForWrite(early)),
+    );
+
+    const before = pendingGameFixture({
+      right: true,
+      audienceCount: 1,
+      revision: 2,
+      now: Date.now() - 61_000,
+    });
+    const id = commandId(70);
+    const command = commandFixture({
+      id,
+      actor: LEFT,
+      kind: "abort-game",
+      game: before,
+      payload: {
+        participantSessionId: LEFT.sessionId,
+        reason: "pending-expired",
+        votingWindowId: null,
+      },
+    });
+    await testEnvironment.clearFirestore();
+    await seedCore(before);
+    const firestore = anonymousFirestore(LEFT);
+    await assertSucceeds(
+      setDoc(doc(firestore, gameCommandPath(id)), remoteCommandForWrite(command)),
+    );
+
+    const roster = [LEFT, RIGHT, AUDIENCE] as const;
+    const snapshots = await Promise.all(
+      roster.map(async (session) => ({
+        session,
+        player: (await getDoc(doc(firestore, playerPath(session.sessionId)))).data() ?? {},
+        participant:
+          (await getDoc(doc(firestore, participantPath(session.sessionId)))).data() ?? {},
+      })),
+    );
+    const endedAt = timestamp(Date.now());
+    const purgeAt = addMilliseconds(endedAt, 60 * 60 * 1000);
+    const batch = writeBatch(firestore);
+    batch.set(doc(firestore, gamePath()), {
+      ...before,
+      revision: 3,
+      updatedAt: serverTimestamp(),
+      endedAt,
+      returnToLobbyAt: endedAt,
+      expiresAt: endedAt,
+      purgeAt,
+      endReason: "pending-expired",
+      lastAcceptedCommandId: id,
+    });
+    for (const snapshot of snapshots) {
+      batch.set(doc(firestore, playerPath(snapshot.session.sessionId)), {
+        ...snapshot.player,
+        state: "lobby",
+        currentGameId: null,
+        gameRole: null,
+        revision: (snapshot.player.revision as number) + 1,
+        updatedAt: serverTimestamp(),
+      });
+      batch.set(doc(firestore, participantPath(snapshot.session.sessionId)), {
+        ...snapshot.participant,
+        expiresAt: endedAt,
+        purgeAt,
+      });
+    }
+    batch.set(doc(firestore, gameReceiptPath(id)), acceptedReceipt(command, 3));
+
+    await assertSucceeds(batch.commit());
+  });
 });
 
 describe("loading, ordered phases, and coordinator authority", () => {
@@ -1290,6 +1587,48 @@ describe("loading, ordered phases, and coordinator authority", () => {
           ...matchupSnapshot(),
           rightPlayer: matchupSnapshot().leftPlayer,
         },
+      }),
+    );
+
+    const stalePurgeAt = fromNow(-1_000);
+    const stalePurgeBefore = { ...before, purgeAt: stalePurgeAt };
+    const stalePurgeCommand = commandFixture({
+      id,
+      actor: LEFT,
+      kind: "start-loading",
+      game: stalePurgeBefore,
+      payload: { matchupSnapshot: matchupSnapshot() },
+    });
+    await testEnvironment.clearFirestore();
+    await seed([...coreEntries(stalePurgeBefore), [gameCommandPath(id), stalePurgeCommand]]);
+    await assertFails(
+      setDoc(doc(anonymousFirestore(LEFT), gamePath()), {
+        ...validAfter,
+        purgeAt: stalePurgeAt,
+      }),
+    );
+
+    const expiredBefore = pendingGameFixture({
+      right: true,
+      audienceCount: 1,
+      revision: 4,
+      now: Date.now() - 61_000,
+    });
+    const expiredCommand = commandFixture({
+      id,
+      actor: LEFT,
+      kind: "start-loading",
+      game: expiredBefore,
+      payload: { matchupSnapshot: matchupSnapshot() },
+    });
+    await testEnvironment.clearFirestore();
+    await seed([...coreEntries(expiredBefore), [gameCommandPath(id), expiredCommand]]);
+    await assertFails(
+      setDoc(doc(anonymousFirestore(LEFT), gamePath()), {
+        ...validAfter,
+        createdAt: expiredBefore.createdAt,
+        pendingEndsAt: expiredBefore.pendingEndsAt,
+        purgeAt: expiredBefore.purgeAt,
       }),
     );
   });
@@ -1502,7 +1841,7 @@ describe("audience ballot window", () => {
 
     await assertSucceeds(
       setDoc(doc(firestore, votePath(AUDIENCE.sessionId)), {
-        ...voteFixture(first),
+        ...voteFixture(first, 250, game.purgeAt),
         submittedAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       }),
@@ -1525,6 +1864,29 @@ describe("audience ballot window", () => {
         updatedAt: serverTimestamp(),
       }),
     );
+
+    await testEnvironment.withSecurityRulesDisabled(async (context) => {
+      await updateDoc(doc(context.firestore(), votePath(AUDIENCE.sessionId)), {
+        purgeAt: fromNow(-1_000),
+      });
+    });
+    const stalePurgeId = commandId(71);
+    const stalePurgeCommand = commandFixture({
+      id: stalePurgeId,
+      actor: AUDIENCE,
+      kind: "submit-ballot",
+      game,
+      payload: { votingWindowId: VOTING_WINDOW_ID, positionMilli: 900 },
+      notAfter: game.phaseEndsAt,
+    });
+    await seed([[gameCommandPath(stalePurgeId), stalePurgeCommand]]);
+    await assertFails(
+      updateDoc(doc(firestore, votePath(AUDIENCE.sessionId)), {
+        positionMilli: 900,
+        commandId: stalePurgeId,
+        updatedAt: serverTimestamp(),
+      }),
+    );
   });
 
   test("rejects cross-user, performer, wrong-window, stale-revision, and late ballots", async () => {
@@ -1540,7 +1902,7 @@ describe("audience ballot window", () => {
     });
     await seed([...coreEntries(game), [gameCommandPath(id), command]]);
     const vote = {
-      ...voteFixture(command, 500),
+      ...voteFixture(command, 500, game.purgeAt),
       submittedAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
@@ -1584,8 +1946,8 @@ describe("audience ballot window", () => {
     const audience = anonymousFirestore(AUDIENCE);
     const coordinator = anonymousFirestore(LEFT);
 
-    await assertFails(getDocs(query(collection(audience, `${gamePath()}/votes`), limit(14))));
-    await assertSucceeds(getDocs(query(collection(coordinator, `${gamePath()}/votes`), limit(14))));
+    await assertFails(getDocs(query(collection(audience, `${gamePath()}/votes`), limit(6))));
+    await assertSucceeds(getDocs(query(collection(coordinator, `${gamePath()}/votes`), limit(6))));
   });
 });
 
@@ -1709,7 +2071,7 @@ describe("report close, disconnect abort, and terminal denial", () => {
       game: { ...before, revision: before.revision - 1, phase: "vote" },
       payload: { votingWindowId: VOTING_WINDOW_ID, positionMilli: 250 },
     });
-    const ballot = voteFixture(ballotCommand);
+    const ballot = voteFixture(ballotCommand, 250, before.purgeAt);
     await seed([
       ...coreEntries(before),
       [gameCommandPath(id), command],
@@ -1925,9 +2287,20 @@ describe("catalog and default-deny boundaries", () => {
     );
   });
 
-  test("denies unknown descendants and unbounded lobby queries", async () => {
+  test("denies unknown descendants and requires bounded active-only roster queries", async () => {
     const pending = pendingGameFixture();
-    await seedCore(pending);
+    const expiredAt = fromNow(-1_000);
+    await seed([
+      ...coreEntries(pending),
+      [
+        participantPath(OUTSIDER.sessionId),
+        {
+          ...participantFixture(OUTSIDER, { role: "audience", purgeAt: pending.purgeAt }),
+          expiresAt: expiredAt,
+          purgeAt: addMilliseconds(expiredAt, 60 * 60 * 1000),
+        },
+      ],
+    ]);
     const firestore = anonymousFirestore(LEFT);
 
     await assertFails(getDoc(doc(firestore, `${gamePath()}/reports/final`)));
@@ -1935,14 +2308,38 @@ describe("catalog and default-deny boundaries", () => {
       getDocs(
         query(
           // Rules require the query to prove it returns pending, unended Games.
+          // Local reconciliation applies the exact pending deadline.
           // The one seeded document satisfies the bounded lobby contract.
           collection(firestore, `${worldPath()}/games`),
           where("status", "==", "pending"),
           where("endedAt", "==", null),
-          limit(20),
+          orderBy("pendingEndsAt", "desc"),
+          limit(8),
         ),
       ),
     );
-    await assertFails(getDocs(query(collection(firestore, `${worldPath()}/games`), limit(21))));
+    const activeRoster = await assertSucceeds(
+      getDocs(
+        query(
+          collection(firestore, `${gamePath()}/participants`),
+          where("expiresAt", "==", null),
+          limit(8),
+        ),
+      ),
+    );
+    expect(activeRoster.size).toBe(3);
+    await assertFails(
+      getDocs(query(collection(firestore, `${gamePath()}/participants`), limit(8))),
+    );
+    await assertFails(
+      getDocs(
+        query(
+          collection(firestore, `${gamePath()}/participants`),
+          where("expiresAt", "==", null),
+          limit(9),
+        ),
+      ),
+    );
+    await assertFails(getDocs(query(collection(firestore, `${worldPath()}/games`), limit(9))));
   });
 });

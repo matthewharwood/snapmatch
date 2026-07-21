@@ -21,6 +21,7 @@ import {
   type ClaimChannelPort,
   createBrowserSessionPlatform,
   createSnapmatchSessionRuntime,
+  defaultPlayerDisplayName,
   HEARTBEAT_INTERVAL_MS,
   REMOTE_LEASE_MS,
   type RemoteSyncPort,
@@ -518,6 +519,10 @@ function terminalEntry(
 }
 
 describe("Snapmatch named-session runtime", () => {
+  test("derives the default guest label from the generated session UUID", () => {
+    expect(defaultPlayerDisplayName("11111111-1111-4111-8111-abcde12345ff")).toBe("PLAYER.345FF");
+  });
+
   test("scopes claim storage and coordination to the app identity", () => {
     expect([SESSION_CLAIM_STORAGE_KEY, SESSION_CLAIM_CHANNEL_NAME]).toEqual([
       "@snapmatch/web:session-claim",
@@ -642,6 +647,7 @@ describe("Snapmatch named-session runtime", () => {
     expect(String(newSession.pointer.authUid)).toBe(OTHER_AUTH_UID);
     expect(newSession.pointer.playerSessionId).not.toBe(oldSession.pointer.playerSessionId);
     expect(newSession.pointer.tabClaimIdHash).not.toBe(oldSession.pointer.tabClaimIdHash);
+    expect(newSession.displayName).toBe("Same Name");
     expect(newer.auth.rotateCalls).toBe(1);
     expect(newer.log.indexOf("sync:stop")).toBeLessThan(newer.log.indexOf("auth:rotate"));
     expect(newer.log.indexOf("auth:rotate")).toBeLessThan(
@@ -650,6 +656,74 @@ describe("Snapmatch named-session runtime", () => {
     expect(newer.transport.submissions[0]?.command.kind).toBe("create-session");
     expect(older.runtime.getSnapshot().state).toBe("active");
     expect(persistence.cleared).toHaveLength(0);
+  });
+
+  test("re-derives the generated player label after duplicate-tab rotation", async () => {
+    const bus = new FakeClaimBus();
+    const persistence = new FakePersistence();
+    const oldStorage = new FakeStorage();
+    const older = createHarness({
+      bus,
+      persistence,
+      storage: oldStorage,
+      cryptoStart: 525,
+      clock: new FakeClock(12_000),
+    });
+    const oldSession = await older.runtime.start();
+
+    const newer = createHarness({
+      bus,
+      persistence,
+      storage: oldStorage.clone(),
+      cryptoStart: 550,
+      clock: new FakeClock(13_000),
+    });
+    const newSession = await newer.runtime.start();
+
+    expect(oldSession.displayName).toBe(
+      defaultPlayerDisplayName(oldSession.pointer.playerSessionId),
+    );
+    expect(newSession.displayName).toBe(
+      defaultPlayerDisplayName(newSession.pointer.playerSessionId),
+    );
+    expect(newSession.displayName).not.toBe(oldSession.displayName);
+    const create = newer.transport.submissions[0];
+    if (create?.command.kind !== "create-session") throw new Error("Expected create-session");
+    expect(create.command.payload.displayName).toBe(newSession.displayName);
+  });
+
+  test("re-derives the generated player label after invalid stored-principal retirement", async () => {
+    const bus = new FakeClaimBus();
+    const persistence = new FakePersistence();
+    const storage = new FakeStorage();
+    const first = createHarness({
+      bus,
+      persistence,
+      storage,
+      cryptoStart: 575,
+      clock: new FakeClock(14_000),
+    });
+    const oldSession = await first.runtime.start();
+    await first.runtime.stop();
+
+    const replacementAuth = new FakeAuth();
+    replacementAuth.principal = { uid: OTHER_AUTH_UID };
+    const replacement = createHarness({
+      bus,
+      persistence,
+      storage,
+      auth: replacementAuth,
+      cryptoStart: 600,
+      clock: new FakeClock(15_000),
+    });
+    const newSession = await replacement.runtime.start();
+
+    expect(newSession.displayName).toBe(
+      defaultPlayerDisplayName(newSession.pointer.playerSessionId),
+    );
+    expect(newSession.displayName).not.toBe(oldSession.displayName);
+    expect(String(newSession.pointer.authUid)).toBe(OTHER_AUTH_UID);
+    expect(replacementAuth.rotateCalls).toBe(0);
   });
 
   test("renews only foreground presence and heartbeats immediately after restoration", async () => {

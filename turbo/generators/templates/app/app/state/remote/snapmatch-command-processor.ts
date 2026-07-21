@@ -8,6 +8,7 @@ import {
   type Game,
   GameSchema,
   gamePath,
+  MAX_GAME_PARTICIPANTS,
   type Participant,
   ParticipantSchema,
   type PlayerSession,
@@ -40,6 +41,7 @@ import {
   runTransaction,
   serverTimestamp,
   type Transaction,
+  where,
   writeBatch,
 } from "firebase/firestore";
 
@@ -81,9 +83,8 @@ function encodeReceipt(receipt: CommandReceipt): Record<string, unknown> {
 }
 
 function encodeGame(game: Game, created: boolean): Record<string, unknown> {
-  let encoded = withServerTimestamp(encodeFirestoreDocument(GameSchema, game), "updatedAt");
-  if (created) encoded = withServerTimestamp(encoded, "createdAt");
-  return encoded;
+  const encoded = encodeFirestoreDocument(GameSchema, game);
+  return created ? encoded : withServerTimestamp(encoded, "updatedAt");
 }
 
 function encodePlayerWithServerUpdate(player: PlayerSession): Record<string, unknown> {
@@ -122,7 +123,7 @@ function initialParticipant(
     disconnectedAt: null,
     disconnectGraceEndsAt: null,
     expiresAt: null,
-    purgeAt: null,
+    purgeAt: game.purgeAt,
   });
 }
 
@@ -265,7 +266,7 @@ export async function bootstrapPlayerSession(
     lastSeenAt: processedAt,
     leaseExpiresAt: plus(processedAt, PRESENCE_LEASE_MS),
     expiresAt: null,
-    purgeAt: null,
+    purgeAt: binding.purgeAt,
     mediaReadiness: "permission-needed",
   });
   const receipt = acceptedSessionReceipt(command, processedAt);
@@ -383,7 +384,13 @@ async function loadBoundedContext(firestore: Firestore, command: Command): Promi
     command.kind === "close-vote-and-publish-report" || command.kind === "return-to-lobby";
   const needsRoster = needsParticipantWrites || needsVotes;
   const participants = needsRoster
-    ? await getDocs(query(collection(firestore, `${gameRoot}/participants`), limit(16)))
+    ? await getDocs(
+        query(
+          collection(firestore, `${gameRoot}/participants`),
+          where("expiresAt", "==", null),
+          limit(MAX_GAME_PARTICIPANTS),
+        ),
+      )
     : null;
   const roster =
     participants?.docs.map((snapshot) =>
@@ -693,7 +700,7 @@ function writeBallotEffect(
     submittedAt: existing?.submittedAt ?? processedAt,
     updatedAt: processedAt,
     expiresAt: null,
-    purgeAt: null,
+    purgeAt: game.purgeAt,
   });
   let encoded = withServerTimestamp(encodeFirestoreDocument(VoteSchema, vote), "updatedAt");
   if (!existing) encoded = withServerTimestamp(encoded, "submittedAt");

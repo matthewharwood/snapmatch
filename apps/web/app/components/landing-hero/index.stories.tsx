@@ -10,8 +10,18 @@ const meta = {
   args: {
     titleLines: ["SNAP", "MATCH"],
     description: "A Social performance battle where you roast and vote",
-    primaryAction: { href: "#join", label: "JOIN THE FIGHT" },
-    secondaryAction: { href: "#create", label: "Create Room" },
+    primaryAction: {
+      kind: "link",
+      href: "#join",
+      label: "JOIN THE FIGHT",
+      variant: "primary",
+    },
+    secondaryAction: {
+      kind: "link",
+      href: "#create",
+      label: "Create Room",
+      variant: "secondary",
+    },
   },
 } satisfies Meta<typeof LandingHero>;
 

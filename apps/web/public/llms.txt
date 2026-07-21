@@ -15,15 +15,15 @@ The active Snapmatch app is a full-prerender SPA served from `apps/web/dist/clie
 
 ## State runtime
 
-Firestore is committed authority. IDB version 4 owns the validated replica and tombstones under compound [namespaceKey, recordKey] keys, plus the command outbox, projection checkpoints, recovery evidence, and exact receipt reconciliation. Jotai derives World, session, lobby, Game, participant, phase, media, ballot, report, pending-command, and recovery state only after durable commits.
+Firestore is committed authority. IDB version 5 owns the validated replica and tombstones under compound [namespaceKey, recordKey] keys, durable retirement intents, the command outbox, projection checkpoints, recovery evidence, and exact receipt reconciliation. Jotai derives World, session, lobby, Game, participant, phase, media, ballot, report, pending-command, and recovery state only after durable commits.
 
-The named-session runtime validates a display name, acquires anonymous Auth, resumes only a valid same-tab claim, rotates the newer duplicate to a fresh principal/PlayerSession/claim, queues create/heartbeat/abandon commands before network use, and enforces the 30-second heartbeat, 90-second lease, and 24-hour binding limits. Confirmed PlayerSession snapshots move the active pointer between lobby and Game namespaces; a stale local pointer cannot recreate remote membership.
+The browser-session runtime derives `PLAYER.#####` from a fresh UUID PlayerSession, validates it, acquires anonymous Auth, resumes only a valid same-tab claim, rotates the newer duplicate to a fresh identity and label, queues create/heartbeat/abandon commands before network use, and enforces the 30-second heartbeat, 90-second lease, and 24-hour binding limits. Confirmed PlayerSession snapshots move the active pointer between lobby and Game namespaces; a stale local pointer cannot recreate remote membership.
 
 Accepted abandon, binding expiry, or principal loss scans every durable namespace store and retires the lobby plus historical Game lanes owned by that Auth/World/PlayerSession. Raw and hydrateable rows are removed; exactly one sanitized typed RecoveryRecord remains per retired namespace for one hour. Hydration deletes expired bounded evidence before publication, and a new session never hydrates or renders it.
 
 ## Validation and rollout
 
-The isolated Firestore Rules suite passes 33 of 33 cases. The live Web SDK Auth/Firestore Emulator suite passes its full three-principal flow with 1 test, 0 failures, and 278 assertions. New Playwright browser convergence coverage has not been added because ASK-FIRST owner approval is absent.
+The isolated Firestore Rules suite passes 35 of 35 cases. The live Web SDK Auth/Firestore Emulator suite passes its full three-principal flow with 1 test, 0 failures, and 280 assertions. New Playwright browser convergence coverage has not been added because ASK-FIRST owner approval is absent.
 
 Production keeps `VITE_FIREBASE_DOMAIN_SYNC_ENABLED=false`. Firebase Hosting and the immutable `connectionChecks/web` sentinel read are live; domain Rules, indexes, and traffic are not deployed.
 

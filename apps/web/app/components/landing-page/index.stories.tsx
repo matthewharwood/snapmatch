@@ -10,45 +10,84 @@ const meta = {
   args: {
     navigation: {
       logo: { href: "#home", name: "SNAPMATCH" },
-      items: [
-        { href: "#hero", label: "HERO" },
-        { href: "#leaderboard", label: "LEADERBOARD" },
-        { href: "#events", label: "EVENTS" },
-        { href: "#shop", label: "SHOP" },
-      ],
+      center: {
+        kind: "menu",
+        items: [
+          { href: "#hero", label: "HERO" },
+          { href: "#leaderboard", label: "LEADERBOARD" },
+          { href: "#events", label: "EVENTS" },
+          { href: "#shop", label: "SHOP" },
+        ],
+      },
       avatar: { href: "#profile", label: "PLAYER.12345" },
     },
     hero: {
       titleLines: ["SNAP", "MATCH"],
       description: "A Social performance battle where you roast and vote",
-      primaryAction: { href: "#join", label: "JOIN THE FIGHT" },
-      secondaryAction: { href: "#create", label: "Create Room" },
+      primaryAction: {
+        kind: "link",
+        href: "#join",
+        label: "JOIN THE FIGHT",
+        variant: "primary",
+      },
+      secondaryAction: {
+        kind: "link",
+        href: "#create",
+        label: "Create Room",
+        variant: "secondary",
+      },
     },
-    rooms: {
+    games: {
       id: "rooms",
       label: "Open rooms",
-      links: [
+      slots: [
         {
           id: "room-one",
+          kind: "link",
           href: "#room-one",
-          accessibleLabel: "Spectate or join room one",
-          leadingLabel: "SPECTATE",
-          trailingLabel: "JOIN",
+          accessibleLabel: "Join open game one",
         },
         {
           id: "room-two",
+          kind: "link",
           href: "#room-two",
-          accessibleLabel: "Open room two",
+          accessibleLabel: "Join open game two",
         },
         {
           id: "room-three",
-          href: "#room-three",
-          accessibleLabel: "Open room three",
+          kind: "placeholder",
+          state: "empty",
+          accessibleLabel: "No game in slot three",
         },
         {
           id: "room-four",
-          href: "#room-four",
-          accessibleLabel: "Open room four",
+          kind: "placeholder",
+          state: "empty",
+          accessibleLabel: "No game in slot four",
+        },
+        {
+          id: "room-five",
+          kind: "placeholder",
+          state: "empty",
+          accessibleLabel: "No game in slot five",
+        },
+        {
+          id: "room-six",
+          kind: "placeholder",
+          state: "empty",
+          accessibleLabel: "No game in slot six",
+        },
+        {
+          id: "room-seven",
+          kind: "placeholder",
+          state: "empty",
+          accessibleLabel: "No game in slot seven",
+        },
+        {
+          id: "room-eight",
+          kind: "placeholder",
+          state: "empty",
+          accessibleLabel: "No game in slot eight",
         },
       ],
     },

@@ -49,8 +49,12 @@ local-only seed state. IDB primitives, hydration, atomic replica/outbox writes, 
   to IDB before the reconciliation action republishes the view.
 - Remote ingress is strict: **Firestore snapshot → Zod parse → IDB transaction → Jotai
   reconciliation**. Do not set a game atom directly from an unvalidated listener payload.
+- Exact invite hydration obeys that same order. An invite route asks the repository/application
+  facade to read one Game, parse it, and commit the lobby replica/checkpoint; only the post-commit
+  durable projection may enter Jotai.
 - A Jotai write atom may issue a command to the IDB-owned persistence boundary, but components and
-  atom reducers do not call Firestore directly.
+  atom reducers do not call Firestore directly. Components and routes call command/hydration
+  facades and consume atoms; they never import the Firebase SDK.
 - A create-game or join command may be durable in a prospective Game namespace while the confirmed
   PlayerSession still belongs to the lobby. The projection-free prospective sender may wake for
   that outbox, but Jotai must keep the confirmed lobby projection until the remote PlayerSession
@@ -83,6 +87,14 @@ confirmed lobby view intact instead of briefly rendering a Game the player never
 The generic Firebase and local-state convention is implemented, while production domain sync stays
 disabled. `connectionChecks/web` remains telemetry; it is never projected into game atoms. App Check
 and a trusted competitive reducer are not implied.
+
+The current room projection is bounded to eight seats: two performers and at most six audience.
+Open-game derivation excludes a pending Game at its authoritative `pendingEndsAt`, exactly 60
+seconds after accepted creation, regardless of eventual TTL deletion. First arrival derives a
+cached `PLAYER.#####` identity from the UUID PlayerSession through the session runtime. Active
+domain records carry non-null, pre-scheduled `purgeAt`; Jotai still derives activity exclusively
+from logical state/deadlines and accepts a terminal snapshot that resets cleanup eligibility to
+exactly one hour after the logical end.
 
 ### Durable-first command atom — optimistic projection, not transport
 

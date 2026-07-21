@@ -4,12 +4,15 @@ import { AvatarLink, LandingNav, Logo, NavMenu } from ".";
 
 const navArgs = {
   logo: { href: "#home", name: "SNAPMATCH" },
-  items: [
-    { href: "#hero", label: "HERO" },
-    { href: "#leaderboard", label: "LEADERBOARD" },
-    { href: "#events", label: "EVENTS" },
-    { href: "#shop", label: "SHOP" },
-  ],
+  center: {
+    kind: "menu" as const,
+    items: [
+      { href: "#hero", label: "HERO" },
+      { href: "#leaderboard", label: "LEADERBOARD" },
+      { href: "#events", label: "EVENTS" },
+      { href: "#shop", label: "SHOP" },
+    ],
+  },
   avatar: { href: "#profile", label: "PLAYER.12345" },
 };
 
@@ -37,7 +40,7 @@ export const Brand: Story = {
 export const Menu: Story = {
   render: () => (
     <div className="p-6">
-      <NavMenu items={navArgs.items} />
+      <NavMenu items={navArgs.center.items} />
     </div>
   ),
 };
@@ -48,4 +51,14 @@ export const Player: Story = {
       <AvatarLink {...navArgs.avatar} />
     </div>
   ),
+};
+
+export const MatchInvite: Story = {
+  args: {
+    center: {
+      kind: "invite",
+      label: "INVITE: SNAPMATCH-B9C4D.WEB.APP/MATCH/6FCE...",
+      copyValue: "https://snapmatch-b9c4d.web.app/match/6fce8cf5-122f-4c7a-a567-36e9d5df0dd8",
+    },
+  },
 };

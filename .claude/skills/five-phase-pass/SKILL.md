@@ -97,7 +97,7 @@ physical keys/tab hashes, suppress all retiring identity evidence, and keep Reco
 the published snapshot. Render the template and verify that it builds without inheriting
 app-specific Firebase identifiers.
 For remote state, also run the demo-project Auth/Firestore Rules and integration suites before the
-general gate. The retained baseline is 33 of 33 Rules cases and one live Web SDK test with 278
+general gate. The retained baseline is 35 of 35 Rules cases and one live Web SDK test with 280
 assertions; report the actual rerun instead of assuming those counts. A Hosting deployment is not
 approval to deploy domain Rules/indexes or enable domain traffic. Then run the appropriate gate:
 
@@ -106,6 +106,14 @@ bash scripts/check-deployment-policy.sh
 bun run check:fast
 bun run check
 ```
+
+For the current Snapmatch room contract, the cross-surface audit must also keep these invariants
+aligned: eight total seats (two performers plus at most six audience), automatic cached
+`PLAYER.#####` browser-session identity, an authoritative 60-second `pendingEndsAt`, non-null
+pre-scheduled active-document `purgeAt` with an exact terminal-time reset, and invite hydration through
+Firestore → Zod → IDB → Jotai. Components and routes may invoke the application command or
+hydration facade, but must not import Firestore. These implemented boundaries remain independently
+gated from production domain traffic.
 
 When the task includes landing or deployment, do not collapse evidence across systems. Require the
 PR gate, record the freshly fetched `origin/main` SHA, deploy Hosting-only from a clean worktree at

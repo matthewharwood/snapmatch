@@ -8,6 +8,7 @@ const meta = {
   tags: ["autodocs"],
   parameters: { layout: "centered" },
   args: {
+    kind: "link",
     href: "#action",
     label: "JOIN THE FIGHT",
     variant: "primary",
@@ -17,11 +18,31 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Primary: Story = {};
+export const Primary: Story = {
+  args: {
+    kind: "link",
+    href: "#action",
+    label: "JOIN THE FIGHT",
+    variant: "primary",
+  },
+};
 
 export const Secondary: Story = {
   args: {
+    kind: "link",
+    href: "#create",
     label: "Create Room",
     variant: "secondary",
+  },
+};
+
+export const PendingControl: Story = {
+  args: {
+    kind: "button",
+    label: "JOINING...",
+    variant: "primary",
+    onClick: () => undefined,
+    disabled: true,
+    busy: true,
   },
 };

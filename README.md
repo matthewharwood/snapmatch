@@ -5,9 +5,9 @@ Snapmatch is a generator-first monorepo for a multiplayer browser game. The acti
 
 The app is a prerendered static SPA hosted on Firebase Hosting. Its browser-only Firebase boundary,
 Zod domain protocol, Firestore Security Rules, IndexedDB replica/outbox, and Jotai projection form
-one remote-first state pipeline. The isolated Security Rules suite passes 33 of 33 cases. The live
+one remote-first state pipeline. The isolated Security Rules suite passes 35 of 35 cases. The live
 Web SDK Auth/Firestore Emulator suite passes its full three-principal flow with 1 test, 0 failures,
-and 278 assertions. No new Playwright convergence coverage has been added without the required
+and 280 assertions. No new Playwright convergence coverage has been added without the required
 feature-owner approval.
 Production domain synchronization remains disabled. Only Hosting and the immutable
 `connectionChecks/web` sentinel read are live; domain Rules, indexes, and traffic are not deployed.
@@ -129,11 +129,11 @@ bun run dev
 
 The Emulator Suite requires Java 21. The `demo-snapmatch` project ID prevents accidental fallback
 to live resources. Run the isolated authorization suite with `bun run test:rules`; it clears its own
-demo data, needs no production credential, and currently passes 33 of 33 cases. Run
+demo data, needs no production credential, and currently passes 35 of 35 cases. Run
 `bun run test:runtime-emulator` for the live Web SDK flow: three real anonymous principals progress
 from session creation through exact receipts, heartbeat, role fallback, readiness, disconnect and
 resume, every phase, audience vote, an exact 750/250 rational report, denied late ballot, lobby
-return, and all-session abandon. Its final run passes 1 test with 278 assertions and no failures.
+return, and all-session abandon. Its final run passes 1 test with 280 assertions and no failures.
 Browser Playwright convergence tests still require feature-owner approval before they are added or
 changed.
 
@@ -203,6 +203,7 @@ never an independent durable truth.
 ```text
 local command → Zod parse → atomic IDB outbox/checkpoint → Jotai → Firestore
 server-confirmed receipt/snapshot → Zod parse → atomic IDB reconcile → Jotai
+exact invite read → Zod parse → atomic IDB lobby replica/checkpoint → Jotai
 ```
 
 An intent is durable only after the IDB transaction commits, visible only after that commit is
@@ -219,9 +220,11 @@ tab-claim hash. This filter remains active when production domain sync is false.
 restores the newest valid non-retiring session pointer. A session-scoped coordinator keeps the lobby
 namespace active; a second coordinator starts only while the confirmed PlayerSession points at a
 Game. Confirmed membership and return snapshots move that pointer between the lobby and Game
-namespaces, so stale local routing cannot resurrect an ended Game. The named session runtime
-validates the display name, establishes anonymous Auth, persists a same-tab claim, detects duplicate
-claims through the claim channel, and rotates the newer duplicate to a fresh anonymous principal,
+namespaces, so stale local routing cannot resurrect an ended Game. The session runtime
+creates a UUID PlayerSession on first arrival, derives its `PLAYER.#####` display label, establishes
+anonymous Auth, and caches a resumable same-tab claim. The same bootstrap runs for the title route
+and an invite deep link; there is no login or naming form in this slice. It detects duplicate claims
+through the claim channel and rotates the newer duplicate to a fresh anonymous principal,
 PlayerSession, and claim without disturbing the older tab. It queues
 create/heartbeat/abandon commands durably, sends a 30-second foreground heartbeat for the 90-second
 lease, and retires all owned namespaces on accepted abandon, principal loss, or the immutable
@@ -242,6 +245,11 @@ Game commands from server-confirmed query snapshots in rolling 50-document pages
 `submittedAt` and document ID. The exact `QueryDocumentSnapshot` cursor exists only for the live page
 drain; a restart replays oldest to tail, with exact immutable receipts making replay idempotent.
 
+An invite route hydrates only its addressed Game through the repository boundary: exact Firestore
+read, Zod validation, atomic lobby IDB replica/checkpoint commit, and then Jotai reconciliation. UI
+components and routes consume atoms and application command/hydration facades; they never import or
+call Firestore directly.
+
 Hard identity teardown fails closed: it synchronously replaces the resumable stored claim with a
 strict, sanitized `retirement-pending` marker, begins staging the version-5 intent, and starts
 listener/flusher shutdown. It immediately clears the rendered pointer, in-memory session, and claim
@@ -255,11 +263,15 @@ participants, role, phase, turn, deadline, media policy/status, own ballot, repo
 and recoverable error from the durable projection. Its 250 ms visible-page clock is memory-only and
 never writes a per-second value to Firestore or IDB.
 
-The MVP has one World (`main`), a named browser-session PlayerSession without login UI, UUID Games,
-exactly two performers, and up to fourteen audience voters. A private session binding lasts at most
-24 hours while a 30-second heartbeat renews a 90-second presence lease. Games are ephemeral: report
-completion returns sessions to the lobby, logical expiry is immediate, and `purgeAt` TTL is eventual
-cleanup.
+The MVP has one World (`main`), an automatically labeled browser-session PlayerSession without login
+UI, UUID Games, and eight total room seats: exactly two performers and up to six audience voters. A
+private session binding lasts at most 24 hours while a 30-second heartbeat renews a 90-second
+presence lease. A pending Game has an authoritative `pendingEndsAt` exactly 60 seconds after its
+accepted creation; it stops being listable or joinable at that boundary. Active PlayerSession,
+Game, Participant, and Vote documents receive non-null, pre-scheduled `purgeAt` cleanup eligibility,
+so an abandoned room is still TTL-eligible. Accepted terminal transitions reset `purgeAt` to exactly
+one hour after the logical end. Games remain ephemeral: report completion returns sessions to the
+lobby, logical expiry is immediate, and TTL deletion is eventual cleanup rather than game correctness.
 
 Device settings/sample progress remain local-only and are never uploaded as profile/history. Native
 camera/microphone objects and device identifiers are never persisted.

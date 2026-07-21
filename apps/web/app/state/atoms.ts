@@ -1,6 +1,7 @@
 import {
   type ActiveSessionPointer,
   ActiveSessionPointerSchema,
+  type Game,
   type GameProgress,
   GameProgressSchema,
   SETTINGS_DEFAULT,
@@ -95,6 +96,8 @@ function hydratedNamespaceState(namespaceKey: string): DurableNamespaceState {
 export const remoteProjectionAtom = atom<DurableNamespaceState | null>(null);
 export const activeSessionPointerAtom = atom<ActiveSessionPointer | null>(null);
 export const syncLifecycleAtom = atom(SyncLifecycleSchema.parse({ state: "local-ready" }));
+/** UI controllers update this in-memory clock; no per-second value is persisted. */
+export const uiClockEpochMillisecondsAtom = atom<number | null>(null);
 
 export function ownsActiveProjection(
   pointer: ActiveSessionPointer | null,
@@ -137,7 +140,41 @@ export function selectOwnedSessionPointerRefresh(
   return selected;
 }
 
-const replicaRecordsAtom = atom((get) => get(remoteProjectionAtom)?.replicaRecords ?? []);
+const EMPTY_REPLICA_RECORDS: DurableNamespaceState["replicaRecords"] = [];
+const replicaRecordsAtom = atom(
+  (get) => get(remoteProjectionAtom)?.replicaRecords ?? EMPTY_REPLICA_RECORDS,
+);
+
+const openPendingGamesCache = new WeakMap<DurableNamespaceState["replicaRecords"], Game[]>();
+
+function deriveOpenPendingGames(
+  records: DurableNamespaceState["replicaRecords"],
+  now: number | null,
+): Game[] {
+  const next = records
+    .flatMap((record) =>
+      record.entityType === "game" &&
+      record.value.status === "pending" &&
+      (now === null || record.value.pendingEndsAt.epochMilliseconds > now)
+        ? [record.value]
+        : [],
+    )
+    .toSorted(
+      (left, right) =>
+        right.createdAt.epochMilliseconds - left.createdAt.epochMilliseconds ||
+        left.id.localeCompare(right.id),
+    );
+  const previous = openPendingGamesCache.get(records);
+  if (
+    previous !== undefined &&
+    previous.length === next.length &&
+    previous.every((game, index) => game === next[index])
+  ) {
+    return previous;
+  }
+  openPendingGamesCache.set(records, next);
+  return next;
+}
 
 /** Domain projection atoms stay Firebase-free and derive only from the durable replica. */
 export const activeWorldAtom = atom(
@@ -154,17 +191,10 @@ export const currentPlayerSessionAtom = atom((get) => {
   return record?.entityType === "player-session" ? record.value : null;
 });
 
-export const openPendingGamesAtom = atom((get) =>
-  get(replicaRecordsAtom)
-    .flatMap((record) =>
-      record.entityType === "game" && record.value.status === "pending" ? [record.value] : [],
-    )
-    .toSorted(
-      (left, right) =>
-        right.createdAt.epochMilliseconds - left.createdAt.epochMilliseconds ||
-        left.id.localeCompare(right.id),
-    ),
-);
+export const openPendingGamesAtom = atom((get) => {
+  const now = get(uiClockEpochMillisecondsAtom);
+  return deriveOpenPendingGames(get(replicaRecordsAtom), now);
+});
 
 export const activeGameAtom = atom((get) => {
   const gameId = get(activeSessionPointerAtom)?.gameId ?? null;
@@ -195,8 +225,6 @@ export const phaseDeadlineAtom = atom((get) => {
   return game.status === "loading" ? game.preparationEndsAt : game.phaseEndsAt;
 });
 
-/** UI controllers update this in-memory clock; no per-second value is persisted. */
-export const uiClockEpochMillisecondsAtom = atom<number | null>(null);
 export const derivedPhaseTimeRemainingAtom = atom((get) => {
   const deadline = get(phaseDeadlineAtom);
   const now = get(uiClockEpochMillisecondsAtom);

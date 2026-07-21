@@ -59,6 +59,11 @@ const HEARTBEAT_DEADLINE_MS = 60_000;
 const ABANDON_SESSION_DEADLINE_MS = 5 * 60 * 1_000;
 const RAW_TAB_CLAIM_BYTES = 32;
 
+export function defaultPlayerDisplayName(playerSessionId: string): string {
+  const suffix = playerSessionId.replaceAll("-", "").slice(-5).toUpperCase();
+  return DisplayNameSchema.parse(`PLAYER.${suffix}`);
+}
+
 const PrincipalSchema = z.object({ uid: FirebaseAuthUidSchema }).strict();
 const RawTabClaimSchema = z.string().regex(/^[a-f0-9]{64}$/);
 
@@ -1024,9 +1029,12 @@ export function createSnapmatchSessionRuntime(
     principalUid: string,
     rawDisplayName: unknown,
   ): Promise<{ session: PublicSession; claim: StoredSessionClaim }> => {
-    const displayName = DisplayNameSchema.parse(rawDisplayName);
     const now = dependencies.clock.nowEpochMilliseconds();
     const playerSessionId = PlayerSessionIdSchema.parse(dependencies.crypto.randomUUID());
+    const displayName =
+      rawDisplayName === undefined
+        ? defaultPlayerDisplayName(playerSessionId)
+        : DisplayNameSchema.parse(rawDisplayName);
     const rawTabClaim = RawTabClaimSchema.parse(
       bytesToHex(dependencies.crypto.randomBytes(RAW_TAB_CLAIM_BYTES)),
     );
@@ -1108,7 +1116,11 @@ export function createSnapmatchSessionRuntime(
           }
           principal = rotated;
         }
-        const displayName = suppliedDisplayName ?? stored?.displayName;
+        const inheritedDisplayName =
+          stored !== null && stored.displayName !== defaultPlayerDisplayName(stored.playerSessionId)
+            ? stored.displayName
+            : undefined;
+        const displayName = suppliedDisplayName ?? inheritedDisplayName;
         const fresh = await createFreshSession(principal.uid, displayName);
         return exposeAndStart(fresh.session, fresh.claim);
       });

@@ -15,8 +15,8 @@ remains disabled.**
 The repository has a browser Firebase client, an immutable `connectionChecks/web` sentinel, domain
 schemas/reducers, Auth/session boundary, Security Rules/indexes, IDB replica/outbox, Jotai
 projection, exact command/receipt reconciliation, and app/template runtime parity. The isolated
-Security Rules suite passes 33 of 33 cases. The live Web SDK Auth/Firestore Emulator suite passes
-its full three-principal flow with 1 test, 0 failures, and 278 assertions. Browser Playwright
+Security Rules suite passes 35 of 35 cases. The live Web SDK Auth/Firestore Emulator suite passes
+its full three-principal flow with 1 test, 0 failures, and 280 assertions. Browser Playwright
 convergence coverage has not been added because the required ASK-FIRST approval is absent.
 
 The sentinel still proves connectivity only; it is not game state or authorization. Production
@@ -41,17 +41,18 @@ trusted reducer, or media provider.
 | --- | --- | --- |
 | World namespace | One public World with the fixed ID main | Regional, private, language, and player-selectable Worlds are future work. |
 | Firestore deployment | Existing default database is Firestore Native, Standard edition, in nam5 | The domain model uses this database and does not create or select another region. |
-| Identity | One UUID PlayerSession per browser tab, privately bound to Firebase Anonymous Auth with browser-session persistence | Auth UID is security plumbing, never public identity. A duplicate tab rotates to a new Auth principal and PlayerSession unless it holds an explicit same-tab resume claim. |
-| Display name | NFC-normalized, trimmed, 2–24 visible Unicode grapheme clusters | Duplicate names and casing are allowed. Control, format, surrogate, line-separator, paragraph-separator, and markup-control characters are rejected. Names render as text, never HTML. |
-| Capacity | 16 admitted participants: exactly 2 performers and at most 14 audience members | The creator is performer-left. The first eligible joiner is performer-right. Later accepted joiners are audience. |
+| Identity | One UUID PlayerSession per browser tab, privately bound to Firebase Anonymous Auth with browser-session persistence | Auth UID is security plumbing, never public identity. First arrival, including an invite deep link, creates a UUID session and a resumable same-tab claim. A duplicate tab rotates to a new Auth principal and PlayerSession unless it holds an explicit same-tab resume claim. |
+| Display name | The default is `PLAYER.#####`, deterministically derived from the PlayerSession UUID and validated by the NFC-normalized, trimmed, 2–24 visible-grapheme schema | The browser caches the session identity and submits the generated label through the session command boundary; there is no login or naming form in this slice. Duplicate labels are allowed. Names render as text, never HTML. |
+| Capacity | 8 admitted participants: exactly 2 performers and at most 6 audience members | The creator is performer-left. The first eligible joiner is performer-right. Later accepted joiners are audience. |
 | Right-slot race | A concurrent loser receives an audience-role offer | The client must obtain explicit consent and submit a new join-as-audience command. No automatic fallback occurs. |
 | Join boundary | Pending only | Loading and every in-game phase reject new and stale joins. |
+| Pending window | Exactly 60 seconds from the server-accepted Game `createdAt` to `pendingEndsAt` | Lobby queries, exact invite hydration, join/start admission preconditions, and local countdowns use the absolute deadline. Reaching it closes admission even before TTL deletion; leave/abort cleanup remains valid. |
 | Loading | 5 seconds | The roster, roles, names, catalog version, two distinct avatars, one stage, and one prompt freeze at entry. Required performer readiness or asset failure aborts at the deadline. |
 | In-game durations | reveal 8 s; snap-left 30 s; intermission 5 s; snap-right 30 s; comeback 30 s; vote 20 s; report 12 s | A coordinator proposes each absolute native Firestore start/end pair. Rules require the exact fixed duration and a start from request.time - 10 s through request.time + 2 s; the server-accepted snapshot is canonical. Clients derive countdowns without ticking Firestore writes. |
 | Prompt | “What would this player be hilariously useless at during a zombie apocalypse?” | This exact text is the only seed prompt. It is snapshotted into a loading Game. |
 | Seed catalog | Avatars snap-king / “Snap King” and comeback-queen / “Comeback Queen”; stage barbershop / “The Barbershop”; prompt zombie-apocalypse | These version-1 records are the only first-slice fixtures and remain original Snapmatch placeholders until production assets are approved. |
 | Presence | Heartbeat every 30 s; lease 90 s | A heartbeat updates the session document only. The World document never receives heartbeat writes. Background recovery sends an immediate heartbeat when visible again. |
-| Session maximum | Immutable private binding; 24 h maximum | Heartbeats renew only the 90 s public presence lease and never extend the binding. Binding expiry tears down the namespace and requires a newly named session. |
+| Session maximum | Immutable private binding; 24 h maximum | Heartbeats renew only the 90 s public presence lease and never extend the binding. Binding expiry tears down the namespace and creates a fresh automatically labeled session. |
 | Disconnect | Coordinator or performer gets a 15 s grace period after an authoritative disconnect marker or lease expiry | Reconnect within grace resumes the same role. Grace expiry ends a pending Game directly; loading/in-game publishes no-contest and returns. Host migration and replacement are deferred. |
 | Audience disconnect | Eligibility freezes when vote begins and does not change | A disconnected audience member remains eligible, may reconnect and vote before close, and contributes no ballot if absent. |
 | Media | Firestore carries serializable desired policy, grants, consent summaries, and status only | Native media, tracks, frames, device identifiers, permission tokens, sockets, and credentials never enter Firestore, IDB, or durable Jotai state. |
@@ -60,18 +61,18 @@ trusted reducer, or media provider.
 | Report | Coordinator publishes an exact rational aggregate that peers can verify; report auto-returns everyone after 12 s | No individual named ballots appear in the main report. There is no manual acknowledgement or Play Again action. |
 | Trust | The creator/coordinator is a non-adversarial browser client constrained by schemas, transactions, and Security Rules | The MVP is coordination, not cheat-resistant arbitration. Competitive integrity requires a future trusted reducer. |
 | Logical expiry | Immediate at the accepted return, abort, abandon, or session-expiry operation | Local and remote queries ignore the record immediately; stale commands cannot revive it. |
-| Physical cleanup | Every ephemeral document becomes TTL-eligible one hour after logical expiry | TTL delay never controls gameplay. Parent deletion is never assumed to delete subcollections. |
+| Physical cleanup | Active PlayerSession, Game, Participant, and Vote documents receive a non-null pre-scheduled `purgeAt`; terminal transitions replace it with exactly one hour after logical expiry | The pre-schedule makes abandoned active rows TTL-eligible, while `pendingEndsAt`/`endedAt`/`expiresAt` control behavior immediately. TTL delay never controls gameplay. Parent deletion is never assumed to delete subcollections. |
 | Catalog authority | Deployment-seeded, read-only Firestore catalog under main, selected by a published catalog version | Game clients cannot publish catalog records. Loading snapshots selected content, so later publication cannot mutate an active Game. |
-| Testing | Pure reducers use Bun; the 33-case Rules suite uses the Firestore Emulator; the live Web SDK suite passes its three-principal end-to-end flow; browser role workflows remain a recorded Playwright plan pending owner approval | Production receives only a bounded smoke check after emulator and controlled-project verification. |
+| Testing | Pure reducers use Bun; the 35-case Rules suite uses the Firestore Emulator; the live Web SDK suite passes its three-principal end-to-end flow; browser role workflows remain a recorded Playwright plan pending owner approval | Production receives only a bounded smoke check after emulator and controlled-project verification. |
 
 ### ARE-68 review-gate resolution
 
 | # | Review gate | Final MVP decision |
 | ---: | --- | --- |
 | 1 | World topology | One public World, main. No regional/private selection. |
-| 2 | Name policy | NFC, trimmed, 2–24 visible grapheme clusters; duplicates/casing allowed; unsafe control/format/markup characters rejected; no client profanity or verified-name system. |
+| 2 | Name policy | First arrival derives `PLAYER.#####` from the UUID PlayerSession. The value still passes the NFC, trimmed, 2–24 visible-grapheme boundary; duplicates/casing are allowed and unsafe control/format/markup characters are rejected. |
 | 3 | Auth across tabs | Browser-session Anonymous Auth; one PlayerSession per tab; same-tab reload may resume; concurrent duplicate claim rotates the newer tab. |
-| 4 | Capacity and late join | 16 total: 2 performers + 14 audience. Join is pending-only and closes atomically at loading. |
+| 4 | Capacity and late join | 8 total: 2 performers + 6 audience. Join is pending-only and closes at the authoritative 60-second `pendingEndsAt` or atomically at loading, whichever comes first. |
 | 5 | Host disconnect | Fifteen-second grace after authoritative detection, then pending abort or in-progress no-contest/return. No host migration. |
 | 6 | Performer disconnect | Same 15-second grace and same no-contest rule. No replacement or forfeit winner. |
 | 7 | Phase durations | Loading 5, reveal 8, snap-left 30, intermission 5, snap-right 30, comeback 30, vote 20, report 12 seconds. |
@@ -80,10 +81,13 @@ trusted reducer, or media provider.
 | 10 | Tie, no-vote, quorum, visibility | Exact integer comparison; exact center is tie; zero ballots is no-contest; no minimum quorum; live totals hidden; report public to participants. |
 | 11 | Catalog location | Deployment-seeded read-only Firestore catalogs under World main; active Games carry immutable snapshots. |
 | 12 | Trusted reducer threshold | Browser coordinator is acceptable only for the non-adversarial MVP. Competitive stakes, hidden ballots, unattended timers, or adversarial integrity require a trusted reducer/scheduler. |
-| 13 | Retention | Logical expiry is immediate. Every ephemeral document has its own purgeAt exactly one hour later for TTL eligibility. |
+| 13 | Retention | Logical expiry is immediate. Active room/session documents carry pre-scheduled non-null `purgeAt`; a terminal transition resets it to exactly one hour after logical expiry. |
 | 14 | Browser test plan | Bun pure tests and Rules/sync against Emulator are implemented. Role-based Playwright against Emulator with real IDB, fixed selectors, controlled permissions, reduced motion, and explicit offline/reconnect modes remains planned pending owner approval. |
 
 ### Name validation details
+
+The current browser flow submits its generated `PLAYER.#####` label. The same boundary validates
+that generated value and remains the contract for any future explicit rename flow.
 
 Validation runs in this order:
 
@@ -104,7 +108,7 @@ appear only when duplicate names need visual disambiguation.
 | --- | --- | --- | --- | --- | --- |
 | World availability and catalog pointer | Firestore committed World document | Last valid IDB replica | Deployment authority; browser read-only | One World document while the app is active | World is durable configuration. Last valid copy may support an offline shell but cannot admit players or start games. |
 | PlayerSession identity, membership, role, lease | Firestore after server acceptance | PlayerSession-scoped IDB replica plus checkpoint | Session principal for name/heartbeat/intent; coordinator only for constrained role/membership effects | Current session document; other names come from participant snapshots | Logical expiry is immediate. IDB may render an unexpired provisional session, then must reconcile. |
-| Game, participants, phase, deadline, media intent | Firestore after server acceptance | Game-scoped committed base, outbox, recovery metadata | Coordinator commands under Rules; limited deterministic end/abort commands by active participants | Current Game plus at most 16 participants | Reload/reconnect continuity only. An expired remote Game wins over any local replica. |
+| Game, participants, phase, deadline, media intent | Firestore after server acceptance | Game-scoped committed base, outbox, recovery metadata | Coordinator commands under Rules; limited deterministic end/abort commands by active participants | Current Game plus at most 8 participants | Reload/reconnect continuity only. An expired remote Game wins over any local replica. |
 | Votes and MatchReport | Firestore after server acceptance | Own ballot and closed report replica; pending ballot outbox | Eligible audience owns its ballot; coordinator closes and publishes; peers verify | Own vote during vote; closed votes only during report verification | No match history. Prune after return and retained recovery evidence. |
 | Catalog records | Deployment-seeded Firestore catalog | Versioned IDB cache metadata and selected Game snapshot | Deployment authority only | One-time version query or exact selected-document reads | Catalog persists; the selected Game snapshot expires with the Game. |
 | Device preferences and selected local devices | Device | IDB only | Current browser tab/device | None | Durable locally. Never uploaded. |
@@ -168,7 +172,7 @@ GameSchema is composed as a discriminated union first by status, then by phase f
 variants. The wire fields remain flat:
 
 ~~~text
-pending { phase: null, currentTurn: none }
+pending { phase: null, currentTurn: none, pendingEndsAt: createdAt + 60 s }
 loading { phase: null, preparationStartedAt, preparationEndsAt }
 in-game {
   phase:
@@ -182,9 +186,11 @@ in-game {
 }
 ~~~
 
-An active Game requires endedAt, returnToLobbyAt, expiresAt, purgeAt, and endReason to be null.
-GameSchema superRefine requires those fields to resolve atomically for an ended record without
-inventing a fourth top-level status:
+An active Game requires endedAt, returnToLobbyAt, expiresAt, and endReason to be null. Its
+`pendingEndsAt` is immutable and exactly 60 seconds after `createdAt`; its non-null `purgeAt` is
+pre-scheduled after that pending boundary so an abandoned room is still cleanup-eligible.
+GameSchema superRefine requires terminal fields to resolve atomically, resetting `purgeAt` to
+exactly one hour after the logical end, without inventing a fourth top-level status:
 
 - an ended pending/loading record retains its last control state, requires endReason and all end
   timestamps, and has no MatchReport;
@@ -192,7 +198,8 @@ inventing a fourth top-level status:
   MatchReport.
 
 This covers creator cancellation and loading prerequisite failure without pretending a match was
-played, while in-game disconnects still use the shared no-contest report/return choreography.
+played. An elapsed pending room uses the explicit `pending-expired` abort/end reason; in-game
+disconnects still use the shared no-contest report/return choreography.
 
 CommandSchema is discriminated by these exact wire-level kind values:
 
@@ -229,8 +236,8 @@ Ownership codes in this matrix are:
 | --- | --- | --- |
 | World | id, schemaVersion, status, publishedCatalogVersion, policyVersion, createdAt, updatedAt | id/schemaVersion/createdAt are D+I; status and versions are D; timestamps are F. No roster, Game, heartbeat, or vote arrays. |
 | SessionBinding | schemaVersion, playerSessionId, authUid, tabClaimIdHash, createdAt, expiresAt, purgeAt | authUid is private A+I and must equal request.auth.uid; never listable or copied to PlayerSession. Timestamps are F. |
-| PlayerSession | id, schemaVersion, displayName, state, currentGameId, gameRole, revision, createdAt, updatedAt, lastSeenAt, leaseExpiresAt, expiresAt, purgeAt, mediaReadiness | id/name/create time are A+I after first Game join; heartbeat/lease and consent summary are A+F; Game membership/role changes are constrained C effects; expiry is A or C+F. |
-| Game envelope | id, worldId, schemaVersion, revision, createdBySessionId, coordinatorSessionId, leftPerformerSessionId, rightPerformerSessionId, participantCount, audienceCount, status, phase, preparationStartedAt, preparationEndsAt, phaseStartedAt, phaseEndsAt, currentTurn, votingWindowId when voting, rosterLockedAt, catalogVersion, matchupSnapshot, mediaPolicy, report, endReason, createdAt, updatedAt, endedAt, returnToLobbyAt, expiresAt, purgeAt, lastAcceptedCommandId | IDs/creator/Left performer are A+I; coordinator is creator C+I; Right performer and bounded counts update transactionally under C and become I at loading; revision/phase/media policy are C+F; roster/catalog/matchup become I at loading; report becomes I at close; end/expiry are C+F or deterministic participant fallback after deadline. |
+| PlayerSession | id, schemaVersion, displayName, state, currentGameId, gameRole, revision, createdAt, updatedAt, lastSeenAt, leaseExpiresAt, expiresAt, purgeAt, mediaReadiness | id/generated name/create time are A+I after first Game join; heartbeat/lease and consent summary are A+F; Game membership/role changes are constrained C effects; expiry is A or C+F. Active `purgeAt` is non-null and later than the lease; terminal `purgeAt` is exactly one hour after expiry. |
+| Game envelope | id, worldId, schemaVersion, revision, createdBySessionId, coordinatorSessionId, leftPerformerSessionId, rightPerformerSessionId, participantCount, audienceCount, status, phase, preparationStartedAt, preparationEndsAt, phaseStartedAt, phaseEndsAt, currentTurn, votingWindowId when voting, rosterLockedAt, catalogVersion, matchupSnapshot, mediaPolicy, report, endReason, createdAt, pendingEndsAt, updatedAt, endedAt, returnToLobbyAt, expiresAt, purgeAt, lastAcceptedCommandId | IDs/creator/Left performer are A+I; `pendingEndsAt` is F+I at exactly createdAt + 60 s; coordinator is creator C+I; Right performer and bounded counts update transactionally under C and become I at loading; revision/phase/media policy are C+F; roster/catalog/matchup become I at loading; report becomes I at close; end/expiry and the terminal cleanup reset are C+F or deterministic participant fallback after deadline. |
 | Participant | schemaVersion, playerSessionId, displayNameSnapshot, role, performerSide, joinedAt, readyAt, rosterRevision, voteEligible, votingWindowId, mediaConsent, mediaReadiness, disconnectedAt, disconnectGraceEndsAt, expiresAt, purgeAt | Actor requests join/readiness/consent. C assigns role/side and freezes vote eligibility. Names/roles/sides become I at roster lock. Disconnect fields are C or constrained observer intent plus F. |
 | Avatar | id, version, displayName, description, asset references and hashes, enabled, sortOrder, accessibilityLabel | D; browser read-only. No native image object. |
 | Stage | id, version, displayName, description, asset references and hashes, enabled, accessibilityLabel | D; browser read-only. |
@@ -297,10 +304,10 @@ canonical owning namespace so enumeration and retirement can find it.
 | --- | --- | --- | --- | --- | --- |
 | worlds/main | Low-churn public World and catalog pointer | None | One document listener after Auth readiness | Document lookup; no composite index | Persistent |
 | worlds/main/sessionBindings/{playerSessionId} | Private Auth-principal binding | Bound anonymous principal on create only; immutable afterward | Exact get by owner; Rules-only gets for authorization; list denied | Document lookup | Hard 24 h maximum; purgeAt +1 h. Abandon terminates the public session without mutating the binding. |
-| worlds/main/players/{playerSessionId} | Public named session, membership, role, lease | Bound principal for name/heartbeat/consent; constrained coordinator membership effects | Current session document only; no global player listener | Exact get. Future operational queries are out of MVP | expiresAt at logical session end; purgeAt +1 h |
-| worlds/main/games/{gameId} | Small active Game control snapshot and embedded report | Creator/coordinator commands; constrained end fallback | Lobby query for pending Games, then exact current-Game listener | Composite: status ASC, endedAt ASC, createdAt DESC; lobby query is limited to 20 | expiresAt at accepted end; purgeAt +1 h |
-| worlds/main/games/{gameId}/participants/{playerSessionId} | Bounded roster and role snapshot | Actor intent plus coordinator-assigned constrained fields | One current-Game collection listener, maximum 16 docs | Composite: role ASC, joinedAt ASC for deterministic roster display | Same logical Game expiry; purgeAt +1 h |
-| worlds/main/games/{gameId}/votes/{playerSessionId} | One effective audience ballot | Bound eligible audience actor | Exact own ballot during vote; all closed ballots read once in report for peer verification | Document IDs from frozen participant set; no live aggregate query | Same logical Game expiry; purgeAt +1 h |
+| worlds/main/players/{playerSessionId} | Public automatically labeled session, membership, role, lease | Bound principal for heartbeat/consent; constrained coordinator membership effects | Current session document only; no global player listener | Exact get. Future operational queries are out of MVP | Active purgeAt is non-null and later than the lease; accepted end sets expiresAt and resets purgeAt to +1 h |
+| worlds/main/games/{gameId} | Small active Game control snapshot and embedded report | Creator/coordinator commands; constrained end fallback | Lobby query for pending, unended Games ordered by deadline; Jotai removes logical expiry exactly at `pendingEndsAt`; an invite performs one exact repository-owned get; membership starts the current-Game listener | Composite: status ASC, endedAt ASC, pendingEndsAt DESC; lobby query is limited to 8 | pendingEndsAt is createdAt +60 s; active purgeAt is pre-scheduled after pendingEndsAt; accepted end sets expiresAt and resets purgeAt to +1 h |
+| worlds/main/games/{gameId}/participants/{playerSessionId} | Bounded roster and role snapshot | Actor intent plus coordinator-assigned constrained fields | One current-Game collection listener constrained to `expiresAt == null`, maximum 8 active docs; Jotai orders by joinedAt then ID | Single-field active filter; no participant composite required | Active purgeAt follows the Game cleanup boundary; terminal expiry resets it to +1 h |
+| worlds/main/games/{gameId}/votes/{playerSessionId} | One effective audience ballot | Bound eligible audience actor | Exact own ballot during vote; all closed ballots read once in report for peer verification | Document IDs from frozen participant set; no live aggregate query | Active purgeAt follows the Game cleanup boundary; terminal expiry resets it to +1 h |
 | worlds/main/games/{gameId}/commands/{commandId} | Immutable typed Game command submitted from an IDB outbox | Bound participant actor; update/delete denied | Active coordinator drains server-confirmed rolling 50-document pages in server-created order; after coordinator grace, an active participant may process only abort-game/return-to-lobby; exact sibling-receipt reads determine processed state | Order by submittedAt ASC then document ID ASC. Each live page advances with its exact ephemeral QueryDocumentSnapshot cursor. Restart begins at the oldest page and exact receipts make replay idempotent; no durable pseudo-cursor or unreceipted field is invented. | expiresAt equals notAfter; purgeAt +1 h |
 | worlds/main/games/{gameId}/receipts/{commandId} | Idempotency evidence for Game commands | Created only in the atomic command transaction | Exact get on retry/ack loss; no listener or list | Random UUID document lookup | Same logical Game expiry; purgeAt +1 h |
 | worlds/main/sessionBindings/{playerSessionId}/commands/{commandId} | Immutable private session-only command | Bound anonymous principal; update/delete denied | Exact get/processing within the bound session; list denied to other principals | Random UUID document lookup | Session expiry; purgeAt +1 h |
@@ -315,15 +322,15 @@ Catalog and World writes require deployment authority outside the browser app.
 
 ### Index exemptions and hotspot review
 
-`firestore.indexes.json` implements the pending-Games and participant composites plus `purgeAt` TTL
+`firestore.indexes.json` implements the pending-Games composite plus `purgeAt` TTL
 overrides for every ephemeral collection group. Single-field exemptions for never-queried catalog
 descriptions, prompt text, moderation metadata, asset metadata, matchup snapshot text/assets,
 report performer snapshots, CommandReceipt payloadHash, and bounded diagnostics remain part of the
 controlled-project index review. The checked-in index file is not deployed to production.
 
 Random UUIDs avoid sequential-document hotspots. Heartbeats spread across PlayerSession documents,
-ballots spread across at most 14 voter documents, and Game transitions write one Game at phase
-boundaries rather than every second. The bounded 16-player end transaction is well below
+ballots spread across at most 6 voter documents, and Game transitions write one Game at phase
+boundaries rather than every second. The bounded 8-player end transaction is well below
 Firestore's 500-write batch limit. Controlled-project verification must still exercise concurrent
 heartbeats and a max-roster return transaction under contention.
 
@@ -331,18 +338,18 @@ heartbeats and a max-roster return transaction under contention.
 
 This is an operation count, not a billing promise.
 
-| Activity at the 16-player cap | Expected Firestore operations |
+| Activity at the 8-player cap | Expected Firestore operations |
 | --- | --- |
-| Initial active-Game subscription per client | 1 Game + up to 16 participants + 1 own PlayerSession = at most 18 initial document reads |
-| Initial subscriptions across all 16 clients | At most 288 initial document reads, plus listener changes |
-| Presence | 16 sessions × 2 heartbeats/minute = 32 writes/minute while all are active |
+| Initial active-Game subscription per client | 1 Game + up to 8 participants + 1 own PlayerSession = at most 10 initial document reads |
+| Initial subscriptions across all 8 clients | At most 80 initial document reads, plus listener changes |
+| Presence | 8 sessions × 2 heartbeats/minute = 16 writes/minute while all are active |
 | Game command processing | One immutable command write; one coordinator-listener read; exact receipt read only on replay/recovery; accepted processing writes bounded entity effects plus one receipt |
 | Fixed timed sequence | 140 seconds from loading start through report end; nine accepted control edges after pending, each with one immutable command, one Game update, and one receipt before retry overhead |
-| Ballots | At most 14 initial ballot mutations, each represented by an immutable command, the actor's Vote update, and a receipt. UI movement is local; network delivery occurs on pointer/key settle and is rate-limited to at most 2 accepted edits/second per voter during the 20-second window. |
-| Vote close | At most 1 Game + 14 participant + 14 ballot reads in the coordinator transaction, then bounded Game/report and receipt writes; retries repeat reads on contention |
-| Report verification | Up to 14 closed ballot reads per verifying client; no live aggregate listener |
-| Return to lobby | 1 command + 1 Game + up to 16 PlayerSession updates + 1 receipt in one idempotent transaction; participant/vote documents expire logically without synchronous deletion |
-| Lobby | One pending-Games query limited to 20 documents; changes are billed to each active lobby listener |
+| Ballots | At most 6 initial ballot mutations, each represented by an immutable command, the actor's Vote update, and a receipt. UI movement is local; network delivery occurs on pointer/key settle and is rate-limited to at most 2 accepted edits/second per voter during the 20-second window. |
+| Vote close | At most 1 Game + 6 participant + 6 ballot reads in the coordinator transaction, then bounded Game/report and receipt writes; retries repeat reads on contention |
+| Report verification | Up to 6 closed ballot reads per verifying client; no live aggregate listener |
+| Return to lobby | 1 command + 1 Game + up to 8 PlayerSession updates + 1 receipt in one idempotent transaction; participant/vote documents expire logically without synchronous deletion |
+| Lobby | One pending, unended Games query ordered by deadline and limited to 8 documents; Jotai filters exact logical expiry, and exact invite hydration adds one addressed Game read committed through IDB before publication |
 
 Heartbeat and lobby-listener fan-out dominate the early cost model. Before raising the participant
 cap, removing the lobby query limit, shortening the heartbeat, or opening multiple Worlds, the
@@ -355,14 +362,17 @@ product must repeat the contention, Rules, and billing review.
 1. Local IDB hydration first unions every version-5 retirement intent with this tab's strict
    sessionStorage retirement marker and suppresses all owned pointer/domain/evidence rows. It then
    renders only the non-retiring namespace named by a valid resumable claim.
-2. Firebase Auth initializes with browserSessionPersistence after local render.
-3. A same-tab reload presents the stored tab claim and resumes only when the Auth UID, private
+2. Firebase Auth initializes with browserSessionPersistence after local render. When no resumable
+   identity exists, the runtime generates a UUID PlayerSession, derives `PLAYER.#####` from its
+   suffix, and caches the resumable same-tab claim before submitting the durable create-session
+   command. Title and invite routes share this bootstrap; neither presents login or naming UI.
+3. A same-tab reload presents the cached tab claim and resumes only when the Auth UID, private
    SessionBinding, unexpired PlayerSession, and claim hash all match.
 4. A BroadcastChannel claim handshake detects a simultaneously active tab using the same claim.
    The newer tab rotates Firebase Anonymous Auth, tab claim, PlayerSession ID, IDB namespace, and
    media controller before rendering shared state.
-5. Opening or duplicating a tab therefore creates a separate session unless a non-concurrent,
-   explicit resume claim succeeds.
+5. Opening or duplicating a tab therefore creates a separately labeled session unless a
+   non-concurrent, explicit resume claim succeeds.
 6. Token/binding loss never guesses ownership. The tab synchronously replaces its resumable
    sessionStorage claim with a strict, sanitized `retirement-pending` marker, stages the version-5
    IDB retirement intent, closes old listeners, enumerates every namespace owned by the
@@ -374,7 +384,8 @@ product must repeat the contention, Rules, and billing review.
    before anonymous Auth acquisition. RecoveryRecords are retained for one hour as cleanup-only
    evidence and never rendered by the new session.
 7. A binding expires no later than 24 hours after creation. Heartbeats renew only the 90-second
-   public lease. Binding expiry forces teardown and a newly named session even if the tab stayed open.
+   public lease. Binding expiry forces teardown and a fresh automatically labeled session even if
+   the tab stayed open.
 
 Two distinct BroadcastChannel protocols stay non-authoritative. The session-claim channel carries
 only bounded claim probe/ownership/release metadata and detects concurrent reuse before shared state
@@ -413,29 +424,33 @@ changes role or vote eligibility.
 
 | From → to | Actor/command | Preconditions | Atomic or ordered effects | Failure, retry, and expiry |
 | --- | --- | --- | --- | --- |
-| absent → lobby | Actor / create-session | Anonymous Auth ready; valid name; fresh UUID and tab claim | Create private binding, public PlayerSession revision 0, Rules-bounded create/last-seen fields, a validated 90 s lease, and receipt | Collision retries with a new UUID. Permission/name failures retain the name form. |
+| absent → lobby | Runtime / create-session | Anonymous Auth ready; fresh UUID, derived schema-valid `PLAYER.#####`, and tab claim | Cache the resumable identity; create private binding and public PlayerSession revision 0 with a validated 90 s lease, pre-scheduled purgeAt, and receipt | Collision retries with a new UUID/label. Permission or validation failure keeps the title/invite shell and exposes Retry; there is no name form. |
 | lobby → lobby | Actor / heartbeat | Binding matches, is inside its 24 h maximum, and session is not logically expired | Update lastSeenAt and leaseExpiresAt only; semantic revision does not change | Retryable offline. A late heartbeat cannot revive expired state or extend the binding. |
-| lobby → pending Game | Actor / create-game | One active session, no currentGameId | Transaction creates Game revision 0, creator participant as performer-left/coordinator, updates session membership, and writes receipt | Duplicate command returns receipt. Contention/revision failure preserves lobby. |
-| lobby → joining | Actor / join-as-performer | Target Game pending, capacity available, no current Game | Record durable local intent; remote transaction decides right slot | Stale/wrong state rejects. No optimistic performer role is shown as accepted. |
+| lobby → pending Game | Actor / create-game | One active session, no currentGameId | Transaction creates Game revision 0 with pendingEndsAt = createdAt + 60 s and pre-scheduled purgeAt, creates the performer-left/coordinator participant, updates session membership, and writes receipt | Duplicate command returns receipt. Contention/revision failure preserves lobby. |
+| lobby → invite hydrated | Repository / exact Game get | Valid Game UUID, confirmed lobby pointer, Game remains pending before pendingEndsAt | Firestore get → Zod parse → atomic lobby IDB replica/checkpoint commit → Jotai reconciliation | Missing, invalid, full, or expired target stays in lobby with a typed error. Route/component code never imports Firestore. |
+| lobby → joining | Actor / join-as-performer | Target Game pending before pendingEndsAt, capacity available, no current Game | Record durable local intent; remote transaction decides right slot | Stale/wrong state rejects. No optimistic performer role is shown as accepted. |
 | joining → game/right | Coordinator transaction / accepted join | Right slot open | Create participant, update Game revision, update session role, write receipt | Exactly one concurrent join wins. |
-| joining → lobby + offer | Reconciliation / right slot lost | Game still pending and audience count below 14 | Show a typed audience fallback offer; no remote membership exists yet | Offer expires when pending ends or capacity fills. |
-| lobby + offer → game/audience | Actor / join-as-audience | Explicit consent, pending, capacity below 16 | Transaction creates audience participant, updates Game/session revision, writes receipt | No automatic fallback. Retry is idempotent. |
+| joining → lobby + offer | Reconciliation / right slot lost | Game still pending before pendingEndsAt and audience count below 6 | Show a typed audience fallback offer; no remote membership exists yet | Offer expires when pendingEndsAt arrives or capacity fills. |
+| lobby + offer → game/audience | Actor / join-as-audience | Explicit consent, before pendingEndsAt, capacity below 8 | Transaction creates audience participant, updates Game/session revision, writes receipt | No automatic fallback. Retry is idempotent. |
 | game/pending → lobby | Actor / leave-game | Game still pending | Remove or expire participant, clear session membership, update Game roster revision; creator leave aborts Game and returns everyone | After loading, Leave becomes an abort/safety exit and cannot rewrite roster. |
+| expired game/pending → returning → lobby | Coordinator / abort-game (`pending-expired`) | Game remains pending and authoritative time is at or after pendingEndsAt | End the Game, clear every active membership, expire roster documents, reset terminal purgeAt, and write the exact receipt | This cleanup remains legal after admission closes; it cannot be submitted early or by a non-coordinator. |
 | game → game | Actor / set-ready | Same Game, pending/loading, bound participant | Update participant readiness/consent summary only | Permission denial is typed; audience denial does not block loading. |
 | game → returning → lobby | Coordinator or fallback / return-to-lobby | report deadline reached or accepted abort | End Game, clear every active session role/Game, expire children, revoke media, commit receipt; route after IDB commit | Duplicate/reload safe. Partial local publication is forbidden. |
 | any active → abandoned | Actor / abandon-session | Bound Auth principal | Tear down media/listeners, reject namespace commands, clear membership through leave-game/abort-game, mark expiry | Offline abandon is local immediately and remote best effort; old state cannot hydrate into a new session. |
-| any active → expired | Lease/reconciliation / ExpireSession | Lease plus grace policy or remote expiry | Mark logical expiry, cancel retries, return/abort as required, set purgeAt +1 h | TTL deletion is eventual. |
+| any active → expired | Lease/reconciliation / ExpireSession | Lease plus grace policy or remote expiry | Mark logical expiry, cancel retries, return/abort as required, and reset purgeAt to the logical end +1 h | TTL deletion is eventual. |
 | cached session → lobby/game | Boot reconciliation / Resume | Auth, binding, tab claim, lease, Game, revision, and expiry all validate | Commit remote snapshot to IDB, reapply still-valid outbox, then publish Jotai | Any mismatch rotates or returns to lobby; local data never recreates remote state. |
 
 ## Game state machine
 
-The phase deadline is authoritative. A client may display zero while waiting for an accepted
-transition, but it cannot locally enter the next phase. Transition commands carry the expected
-Game revision, expected status/phase, actor PlayerSession ID, stable command ID, and notAfter.
+The pending and phase deadlines are authoritative. `pendingEndsAt` is exactly 60 seconds after
+accepted creation; once reached, join/start admission preconditions fail even if the Game document
+awaits eventual TTL cleanup, while leave/abort cleanup remains valid. A client may display zero while waiting for an accepted transition,
+but it cannot locally enter the next phase. Transition commands carry the expected Game revision,
+expected status/phase, actor PlayerSession ID, stable command ID, and notAfter.
 
 | Edge | Duration of next state | Authorized command | Preconditions | Atomic effects | Media policy key | Failure behavior |
 | --- | ---: | --- | --- | --- | --- | --- |
-| pending → loading | 5 s | Coordinator / start-loading | Pending revision matches; coordinator active; exactly two performers; at most 14 audience; required performer consent present | Freeze roster/roles/names, assign two distinct enabled avatars plus one stage/prompt from published version, set rosterLockedAt and preparation deadline | loading | Asset or performer readiness failure at deadline aborts to lobby; audience media denial is non-blocking. |
+| pending → loading | 5 s | Coordinator / start-loading | Before pendingEndsAt; pending revision matches; coordinator active; exactly two performers; at most 6 audience; required performer consent present | Freeze roster/roles/names, assign two distinct enabled avatars plus one stage/prompt from published version, set rosterLockedAt and preparation deadline | loading | A request at/after pendingEndsAt rejects; asset or performer readiness failure at deadline aborts to lobby; audience media denial is non-blocking. |
 | loading → reveal | 8 s | Coordinator / begin-reveal | Loading deadline reached; frozen snapshot valid; required assets ready | Increment revision; commit the Rules-validated proposed start/end pair; preserve matchup | reveal | Late/wrong revision rejects. Coordinator/performer disconnect follows 15 s grace then no-contest. |
 | reveal → snap-left | 30 s | Coordinator / advance-timed-phase | Reveal deadline reached | Turn left; commit the next Rules-validated proposed start/end pair | snap-left | No early transition. Duplicate receipt acknowledges without a second edge. |
 | snap-left → intermission | 5 s | Coordinator / advance-timed-phase | Snap-left deadline reached | Turn none; mute performer publication intent | intermission | Stale command dead-letters after the edge. |
@@ -549,11 +564,22 @@ already-durable establishment commands while the confirmed pointer remains in th
 is projection-free: neither its optimistic Game namespace nor its listener snapshots publish to
 Jotai. When the confirmed PlayerSession reports membership, the host stops that prospective lane
 and starts the normal confirmed Game lane in one serialized handoff. Failure or rejection leaves the
-player on the last confirmed lobby projection.
+player on the last confirmed lobby projection. Queue controls wait for the exact durable command
+receipt; a rejected performer race re-reads the addressed Game and exposes the explicit audience
+choice instead of leaving the route in a speculative joining state.
+
+Invite discovery is remote ingress, not optimistic establishment and not a route-owned Firestore
+read. The application facade asks the repository for the exact Game UUID; the repository decodes
+the Firestore document through `GameSchema`, commits the lobby replica and sync checkpoint in one
+IDB transaction, and only then reconciles Jotai. A valid result may then seed the same durable join
+command path above. Missing, malformed, or deadline-expired Games never enter the projection. A
+full Game may enter as validated read-only invite evidence so the route can explain that admission
+is closed, but it cannot produce a join command.
 
 ### Write sequence and definitions
 
-1. The UI emits a domain command.
+1. The UI emits a domain intent to the application command facade; components and routes do not
+   import or call Firestore.
 2. Zod parses the command and all preconditions.
 3. The command receives a stable UUID, base revision, and notAfter.
 4. One IDB transaction writes the command and optimistic projection checkpoint.
@@ -650,6 +676,7 @@ Required atoms:
 
 - activeWorldAtom
 - currentPlayerSessionAtom
+- openPendingGamesAtom
 - activeGameAtom
 - participantsAtom
 - gameStatusAtom
@@ -669,7 +696,7 @@ Required atoms:
 | Failure class | Jotai-visible state | Automatic behavior | User recovery |
 | --- | --- | --- | --- |
 | Offline/retryable transport | offline with pending count | Keep base/outbox; retry before command deadline | Reconnect or abandon pending action |
-| Auth required/lost | authenticating or session-rotation-required | Teardown old namespace; attempt anonymous Auth once | Create a new named session if binding cannot resume |
+| Auth required/lost | authenticating or session-rotation-required | Teardown old namespace; attempt anonymous Auth once | Create a fresh automatically labeled session if binding cannot resume |
 | Permission denied | rejected with command kind and safe base | Stop retry | Return to lobby, retry as a new valid command, or report configuration issue |
 | Quota/resource exhaustion | service-unavailable with durable pending | Bounded backoff before notAfter | Wait/reconnect; stale gameplay intent expires visibly |
 | Invalid remote payload | quarantined | Preserve last valid base; suspend target writes | Return to lobby or reload after deployment repair |
@@ -685,8 +712,12 @@ Required atoms:
 
 - accepted end/abort sets endedAt, returnToLobbyAt, and expiresAt to the logical boundary;
 - session abandon/expiry sets its state and expiresAt immediately;
-- every SessionBinding, PlayerSession, Game, Participant, Vote, Command, and CommandReceipt gets
-  purgeAt = expiresAt + 1 hour;
+- active PlayerSession, Game, Participant, and Vote documents have a non-null pre-scheduled purgeAt;
+  the Game/children schedule is later than its 60-second pendingEndsAt and the PlayerSession schedule
+  is later than its active lease, so abandoned active rows still become TTL-eligible;
+- each immutable SessionBinding, Command, and CommandReceipt has purgeAt exactly one hour after its
+  own expiresAt; each terminal PlayerSession, Game, Participant, and Vote resets purgeAt to exactly
+  one hour after logical expiry, replacing its active pre-schedule;
 - Firestore TTL is configured on purgeAt for each ephemeral collection group through repository
   fieldOverrides in firestore.indexes.json;
 - a cleanup delay does not make a record active, listable, joinable, resumable, or writable;
@@ -709,7 +740,8 @@ Required atoms:
 purgeAt is the time a document becomes eligible for TTL cleanup, not a deletion deadline. Firestore
 documents TTL deletion as typically occurring within 24 hours after expiration, and deleting a
 parent document does not delete its subcollections. Correctness therefore uses endedAt/expiresAt
-immediately and gives every ephemeral parent and child its own purgeAt policy. See
+and the 60-second pendingEndsAt immediately and gives every ephemeral parent and child its own
+purgeAt policy. See
 [Firestore TTL](https://firebase.google.com/docs/firestore/ttl) and
 [Firestore index definitions](https://firebase.google.com/docs/reference/firestore/indexes).
 
@@ -728,13 +760,13 @@ content. There is no migration from sample progress into PlayerSession or match 
 
 | Stage | Current evidence |
 | --- | --- |
-| Domain contract and authorization | Zod schemas, pure reducers, catalog fixtures, deny-by-default Rules, and index definitions are implemented. The isolated Emulator Rules suite passes 33 of 33 cases. |
+| Domain contract and authorization | Zod schemas, pure reducers, catalog fixtures, deny-by-default Rules, and index definitions are implemented. The isolated Emulator Rules suite passes 35 of 35 cases. |
 | Durable browser state | IDB version 5 retains v4 compound `[namespaceKey, recordKey]` replica/tombstone identity and its validating v3 rescue migration, then adds durable retirement intents. It implements all-store session namespace enumeration, exact compare-and-repair guards, physical-key ownership recovery, namespace-bound runtime quarantine, pre-publication retiring-identity suppression, hydration-time evidence expiry, atomic outbox/projection checkpoints, exact receipt settlement, cleanup-only recovery, and post-commit BroadcastChannel invalidation. |
-| Session and presence | The named-session runtime implements anonymous principal acquisition, validated same-tab resume, newer-duplicate principal/PlayerSession/claim rotation, durable create/heartbeat/abandon commands, 30-second foreground heartbeats, a 90-second lease, a fixed 24-hour binding limit, and reload-safe all-namespace retirement before replacement bootstrap. |
-| Remote synchronization | Confirmed listeners, bounded repositories, immutable command creation, the projection-free prospective Game egress lane, rolling 50-document command-feed drain, transaction processing, retry/dead-letter policy, exact receipt subscriptions, revision-aware reconciliation, and confirmed lobby/Game pointer switching are implemented behind the domain flag. |
+| Session and presence | The session runtime implements automatic UUID/`PLAYER.#####` identity bootstrap, anonymous principal acquisition, validated cached same-tab resume, newer-duplicate principal/PlayerSession/claim rotation, durable create/heartbeat/abandon commands, 30-second foreground heartbeats, a 90-second lease, a fixed 24-hour binding limit, and reload-safe all-namespace retirement before replacement bootstrap. |
+| Remote synchronization | Confirmed listeners, bounded repositories, exact invite Firestore → Zod → IDB → Jotai hydration, immutable command creation, the projection-free prospective Game egress lane, rolling 50-document command-feed drain, transaction processing, retry/dead-letter policy, exact receipt subscriptions, revision-aware reconciliation, and confirmed lobby/Game pointer switching are implemented behind the domain flag. |
 | Reactive projection | Jotai derives World, session, open Games, active Game, participants, phase/turn/deadline, media, ballot, report, pending commands, and recoverable errors from the durable projection. Retired RecoveryRecords remain cleanup-only and unpublished. Its visible-page phase clock is memory-only. |
 | Generator parity | State runtime/tests are byte-identical except four app-scope `{{name}}` substitutions: IDB database, replica-invalidation channel, session-claim storage key, and session-claim channel. The template also keeps Firebase disabled. `scripts/check-template.sh` renders, lints, typechecks, and unit-tests a disposable app. |
-| Emulator convergence | `bun run test:runtime-emulator` passes 1 test with 278 assertions across three anonymous principals, exact receipts, heartbeat, roles, phases, vote/report, late denial, return, and abandon. Browser Playwright convergence tests remain unadded pending ASK-FIRST approval. |
+| Emulator convergence | `bun run test:runtime-emulator` passes 1 test with 280 assertions across three anonymous principals, exact receipts, heartbeat, roles, phases, vote/report, late denial, return, and abandon. Browser Playwright convergence tests remain unadded pending ASK-FIRST approval. |
 | Production | Firebase Hosting and the immutable sentinel read are live. `VITE_FIREBASE_DOMAIN_SYNC_ENABLED=false`; domain Rules/indexes and traffic are not deployed. Controlled-project and owner rollout checkpoints remain open. |
 
 ### Rollback
@@ -779,8 +811,8 @@ feature-owner approval is absent.
 | Tier | Status | Fixture and network mode | Required assertions |
 | --- | --- | --- | --- |
 | Bun unit | Implemented | Pure Zod schemas, transition reducer, vote aggregate, command validator, IDB/session/coordinator/reconciliation logic; no network | Legal/illegal edges, fixed durations, name boundaries, exact vote math, stale/duplicate commands, disconnect grace, expiry, migration, receipt reconciliation |
-| Firestore Rules unit | Passing 33/33 | Emulator with isolated main World, anonymous principals, controlled timestamps, and bounded roster | Cross-session denial, binding privacy, role/cap enforcement, absent-receipt privacy, begin-vote atomicity/expression budget, wrong phase/revision/window, ballot/report/end authorization, expiry, catalog, and default denial |
-| Live Web SDK integration | Passing: 1 test, 0 failures, 278 assertions | Three real anonymous Auth principals and Firestore Web SDKs against the `demo-snapmatch` emulators | Create-session idempotence, heartbeat, Game/receipt listener, role fallback, readiness, disconnect/resume, every phase, vote, exact 750/250 report, late denial, immutable report, return, and all-session abandon |
+| Firestore Rules unit | Passing 35/35 | Emulator with isolated main World, anonymous principals, controlled timestamps, and bounded roster | Cross-session denial, binding privacy, role/cap enforcement, absent-receipt privacy, begin-vote atomicity/expression budget, wrong phase/revision/window, ballot/report/end authorization, expiry, catalog, and default denial |
+| Live Web SDK integration | Passing: 1 test, 0 failures, 280 assertions | Three real anonymous Auth principals and Firestore Web SDKs against the `demo-snapmatch` emulators | Create-session idempotence, heartbeat, Game/receipt listener, role fallback, readiness, disconnect/resume, every phase, vote, exact 750/250 report, late denial, immutable report, return, and all-session abandon |
 | Playwright story | Planned; owner approval absent | Component stories with deterministic schema fixtures; no production Firebase | Name input, pending role offer, timers, media denied/fallback, slider keyboard/touch states, winner/tie/no-contest, 200% zoom and reduced motion |
 | Playwright app convergence | Planned; owner approval absent | Full browser against Emulator with real IndexedDB; one page per PlayerSession tab | Create/name, role allocation, loading-to-report timing, offline/reconnect, receipt convergence, vote/report/return, stale Game cannot resurrect |
 | Production smoke | Not authorized for domain traffic | Bounded deployed-app check only after rollout approval | Designated disposable namespace, cross-session denial, cleanup fields, and logical expiry; never a load test |
@@ -819,7 +851,7 @@ twelve frames are traced in the matching section of WIREFRAMES.md.
 | All entity shapes and identifiers have a named Zod source of truth | [Scalar and identifier schemas](#scalar-and-identifier-schemas), [Discriminated unions](#discriminated-unions), and [Public entity fields and ownership](#public-entity-fields-and-ownership) |
 | PlayerSession and Game are sibling World collections; membership does not own session lifetime | [Path and access matrix](#path-and-access-matrix) and [State taxonomy and authority](#state-taxonomy-and-authority) |
 | Game has no unbounded participant/vote arrays or per-second writes | [Public entity fields and ownership](#public-entity-fields-and-ownership), [Index exemptions and hotspot review](#index-exemptions-and-hotspot-review), and [Clock and deadline behavior](#clock-and-deadline-behavior) |
-| Two performers, up to 14 audience, immutable reveal, continuous vote, report, and expiry are unambiguous | [Scope and fixed decisions](#scope-and-fixed-decisions), [Discriminated unions](#discriminated-unions), and [Game state machine](#game-state-machine) |
+| Two performers, up to 6 audience, immutable reveal, continuous vote, report, and expiry are unambiguous | [Scope and fixed decisions](#scope-and-fixed-decisions), [Discriminated unions](#discriminated-unions), and [Game state machine](#game-state-machine) |
 | Active versus expired state is queryable before TTL | [Cleanup contract](#cleanup-contract) and the Game/listener row in [Path and access matrix](#path-and-access-matrix) |
 | Native media cannot enter persisted state | [Serializable media policy](#serializable-media-policy) and the media rows in [State taxonomy and authority](#state-taxonomy-and-authority) |
 | Implementation remains gated from production domain traffic | [Planning-boundary correction](#planning-boundary-correction) and [Rollout status](#rollout-status) |
@@ -828,7 +860,7 @@ twelve frames are traced in the matching section of WIREFRAMES.md.
 
 | Acceptance gate | Evidence in this specification |
 | --- | --- |
-| A named session reaches lobby without visible login | [One session per tab](#one-session-per-tab), [Session transition table](#session-transition-table), and [WIREFRAMES.md — Frame 1](./WIREFRAMES.md#frame-1--create-a-named-session) |
+| An automatically labeled browser session reaches lobby without visible login or naming UI | [One session per tab](#one-session-per-tab), [Session transition table](#session-transition-table), and [WIREFRAMES.md — Frame 1](./WIREFRAMES.md#frame-1--automatic-session-bootstrap) |
 | Security principal, domain session, display name, and future profile are distinct | [Scope and fixed decisions](#scope-and-fixed-decisions), [Name validation details](#name-validation-details), and SessionBinding/PlayerSession rows in [Public entity fields and ownership](#public-entity-fields-and-ownership) |
 | Exactly two performers and all other admitted players are audience | [Scope and fixed decisions](#scope-and-fixed-decisions), [Session transition table](#session-transition-table), and [WIREFRAMES.md — Frame 3](./WIREFRAMES.md#frame-3--pending-game-lobby) |
 | Joins, including stale offline intent, fail after pending | [Game state machine](#game-state-machine), [Conflict policy](#conflict-policy), and [Event and lifecycle table](#event-and-lifecycle-table) |
@@ -869,7 +901,7 @@ twelve frames are traced in the matching section of WIREFRAMES.md.
 | --- | --- | --- |
 | ARE-68 | Complete MVP domain, review gates, scope, trust, and lifecycle | This file and WIREFRAMES.md are the ratified product and low-fi screen contracts. |
 | ARE-69 | Zod inventory, identifiers, entity fields, paths, ownership, catalog seed, versioning, indexes, size/hotspot review | Shared schemas, fixtures, Rules, and index definitions implement the model. |
-| ARE-70 | Identity, name policy, one-tab sessions, 30/90 presence, capacity, explicit audience consent, roles, disconnect/reconnect | The session runtime, private binding Rules, repositories, and pointer transitions implement the state boundary. The corresponding screens remain wireframes. |
+| ARE-70 | Automatic `PLAYER.#####` identity, one-tab cached sessions, 30/90 presence, eight-seat capacity, explicit audience consent, roles, disconnect/reconnect | The session runtime, private binding Rules, repositories, and pointer transitions implement the state boundary. The corresponding screens remain wireframes. |
 | ARE-71 | Nested discriminated control state, all durations, command/deadline protocol, Jotai projection, media matrix, 15 s grace | The pure reducer, command processor, coordinator, confirmed listeners, derived atoms, and tests implement the state mechanics. |
 | ARE-72 | Frozen eligibility, editable integer ballot, no quorum, zero-vote no-contest, exact report, 12 s return, one-hour cleanup | Reducer/Rules/processor logic implements ballot, exact report, teardown, and lobby return. |
 | ARE-62 | Twelve remote-first architecture gates | The gates are resolved here and represented in schemas, IDB, Firestore adapters, Rules, and Jotai. |
@@ -880,14 +912,14 @@ twelve frames are traced in the matching section of WIREFRAMES.md.
 | Gate | Resolution |
 | --- | --- |
 | 1. Remote scope | Active World, PlayerSession, Game, Participant, control phase, Vote, MatchReport, receipts, and expiry. Device settings remain local; progress/history is excluded. |
-| 2. Identity | Invisible browser-session Anonymous Auth privately binds one public PlayerSession per tab. |
+| 2. Identity | Invisible browser-session Anonymous Auth privately binds one UUID PlayerSession per tab; first arrival derives and caches its `PLAYER.#####` label. |
 | 3. Data model/region/listeners/cost/indexes | The existing database is Firestore Native, Standard edition, in nam5. Paths, bounded listeners, composites, exemptions, operation envelope, and hotspot rules are defined above. |
 | 4. Conflict policy | Strict domain reducer/transaction policy is defined per conflict; no undocumented last-write-wins. |
 | 5. Durable cache | Custom IDB is the sole durable app cache/outbox. Firestore must use memoryLocalCache. |
 | 6. Resume matrix | Cached-only, remote-only, matching, advanced/expired, corrupt-local, invalid-remote, binding-loss, and multi-tab outcomes are explicit. |
 | 7. Intent durability | IDB command and projection commit before Jotai visibility or network send. Only sends may coalesce. |
 | 8. Multi-tab | One session/flusher per tab namespace; duplicate claims rotate through a metadata-only claim channel; the separate replica BroadcastChannel carries post-commit invalidation only. |
-| 9. Delete/reset/recovery | Logical expiry wins immediately, TTL eligibility is +1 h, reset is local-only, and rejection/dead-letter evidence is typed. |
+| 9. Delete/reset/recovery | Logical pending/end/expiry wins immediately; active rows have a non-null cleanup pre-schedule, terminal TTL eligibility is +1 h, reset is local-only, and rejection/dead-letter evidence is typed. |
 | 10. Trusted boundary | Browser coordinator is non-adversarial. Trusted scheduling/aggregation is required for adversarial or competitive use. |
 | 11. Playwright | Tier, fixtures, selectors, network modes, emulator use, media fakes, accessibility, and assertions are recorded above. |
 | 12. Production/rollback | Emulator → controlled project → five-phase rollout → production checkpoint; drain/pause, abort, kill switch, restrictive Rules, and no local-first fallback form the rollback. |

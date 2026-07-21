@@ -2,8 +2,6 @@ import * as z from "zod";
 
 import { ActionButtonPropsSchema } from "~/components/action-button/schema";
 
-const HeroActionSchema = ActionButtonPropsSchema.omit({ variant: true });
-
 export const LandingHeroPropsSchema = z.object({
   titleLines: z
     .array(z.string().min(1))
@@ -13,7 +11,8 @@ export const LandingHeroPropsSchema = z.object({
       message: "Hero title lines must be unique",
     }),
   description: z.string().min(1),
-  primaryAction: HeroActionSchema,
-  secondaryAction: HeroActionSchema,
+  primaryAction: ActionButtonPropsSchema,
+  secondaryAction: ActionButtonPropsSchema,
+  feedback: z.string().optional(),
 });
 export type LandingHeroProps = z.infer<typeof LandingHeroPropsSchema>;

@@ -1,13 +1,23 @@
+import { SquarePen } from "lucide-react";
+import { useState } from "react";
+
 import { Typography } from "~/components/typography";
 import { defineComponent } from "~/lib/define-component";
 
 import {
   AvatarLinkPropsSchema,
+  InviteCenterPropsSchema,
   LandingNavPropsSchema,
   LogoPropsSchema,
   NavMenuItemPropsSchema,
   NavMenuPropsSchema,
 } from "./schema";
+
+const copyStatusMessages = {
+  idle: "",
+  copied: "Invite URL copied to the clipboard.",
+  failed: "Invite URL could not be copied.",
+} as const;
 
 export const Logo = defineComponent(LogoPropsSchema, (props) => (
   <a
@@ -53,34 +63,55 @@ export const AvatarLink = defineComponent(AvatarLinkPropsSchema, (props) => (
     <Typography as="span" variant="nav">
       {props.label}
     </Typography>
-    <svg aria-hidden="true" className="size-5 xl:size-6" fill="none" viewBox="0 0 24 24">
-      <path
-        d="M13.5 6.5 17.5 10.5M4 20h4.25L19 9.25a2.83 2.83 0 0 0-4-4L4.5 15.75 4 20Z"
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="2"
-      />
-      <path
-        d="M12 4H5.5A1.5 1.5 0 0 0 4 5.5V12m8 8h6.5a1.5 1.5 0 0 0 1.5-1.5V12"
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeWidth="2"
-      />
-    </svg>
+    <SquarePen aria-hidden="true" className="size-5 xl:size-6" strokeWidth={2.25} />
   </a>
 ));
 
+export const InviteCenter = defineComponent(InviteCenterPropsSchema, (props) => {
+  const [copyStatus, setCopyStatus] = useState<keyof typeof copyStatusMessages>("idle");
+  const copyInvite = () => {
+    if (navigator.clipboard === undefined) {
+      setCopyStatus("failed");
+      return;
+    }
+    void navigator.clipboard
+      .writeText(props.copyValue)
+      .then(() => setCopyStatus("copied"))
+      .catch(() => setCopyStatus("failed"));
+  };
+
+  return (
+    <button
+      aria-label={`Copy invite URL: ${props.copyValue}`}
+      className="block max-w-full cursor-copy truncate py-2 underline underline-offset-4 focus-visible:outline-3 focus-visible:outline-offset-4 focus-visible:outline-black"
+      onClick={copyInvite}
+      title={props.copyValue}
+      type="button"
+    >
+      <Typography as="span" variant="nav">
+        {props.label}
+      </Typography>
+      <span aria-live="polite" className="sr-only" role="status">
+        {copyStatusMessages[copyStatus]}
+      </span>
+    </button>
+  );
+});
+
 export const LandingNav = defineComponent(LandingNavPropsSchema, (props) => (
-  <header className="grid min-h-24 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 py-3 pr-5 pl-3 xl:min-h-[7.25rem] xl:grid-cols-[1fr_auto_1fr] xl:gap-y-0">
+  <header className="grid min-h-24 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 py-3 pr-5 pl-3 xl:min-h-[7.25rem] xl:grid-cols-[minmax(0,1fr)_minmax(18rem,2fr)_minmax(0,1fr)] xl:gap-y-0">
     <div className="min-w-0 xl:justify-self-start">
       <Logo {...props.logo} />
     </div>
     <div className="justify-self-end xl:col-start-3 xl:row-start-1">
       <AvatarLink {...props.avatar} />
     </div>
-    <div className="col-span-2 row-start-2 max-w-full overflow-x-auto px-2 xl:col-span-1 xl:col-start-2 xl:row-start-1 xl:overflow-visible xl:px-0">
-      <NavMenu items={props.items} />
+    <div className="col-span-2 row-start-2 max-w-full overflow-x-auto px-2 xl:col-span-1 xl:col-start-2 xl:row-start-1 xl:w-full xl:overflow-hidden xl:px-0">
+      {props.center.kind === "menu" ? (
+        <NavMenu items={props.center.items} />
+      ) : (
+        <InviteCenter {...props.center} />
+      )}
     </div>
   </header>
 ));
