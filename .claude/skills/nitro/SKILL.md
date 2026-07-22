@@ -62,8 +62,8 @@ GitHub Pages compatibility is an optional layer on the same artifact.
 - The package is `nitro` (v3), not `nitropack` (v2). Imports come from `nitro` / `nitro/vite` / `nitro/storage` if you ever need them — but you generally won't, because TanStack Start mediates.
 - The Hosting deploy publishes one selected app per run. Keep the workflow selector and
   `firebase.json.hosting.public` aligned; fail before deploy if that artifact does not exist.
-- The default `firebase:deploy` is Hosting-only. Domain Rules/index deployment and
-  `VITE_FIREBASE_DOMAIN_SYNC_ENABLED=true` are separate, explicit owner-approved rollout actions;
+- The default `firebase:deploy` is Hosting-only. Anonymous Auth provisioning, domain Rules/index
+  deployment, and `VITE_FIREBASE_DOMAIN_SYNC_ENABLED=true` are separate, explicit rollout actions;
   never couple them to a static artifact publish.
 - Firebase Hosting is static infrastructure, not an application backend. Do not add Nitro server
   handlers or claim that Auth, App Check, or Firestore reconciliation exists because Hosting works.
@@ -100,12 +100,14 @@ successful Firebase Hosting CLI output, and a live canonical-site smoke. Missing
 3. Confirm `HEAD` equals the freshly fetched `origin/main`, run `bun install --frozen-lockfile`, and
    run `bun run check`. When diagnosing stale build output, force the selected app's Turbo build
    instead of accepting cached logs as the only build evidence.
-4. Run `bun run firebase:deploy:hosting`. The `firebase.json` predeploy hook builds the app; accept
-   the release only when the command exits zero and Firebase reports the Hosting version released.
-   Never substitute the Firestore deploy command.
+4. Run `bun run firebase:deploy:production`. It remains Hosting-only, while explicitly injecting
+   `VITE_FIREBASE_DOMAIN_SYNC_ENABLED=true` into the `firebase.json` predeploy build. Accept the
+   release only when the command exits zero and Firebase reports the Hosting version released.
+   Never substitute or couple the Auth or Firestore deploy commands.
 5. Load the canonical `https://snapmatch-b9c4d.web.app/` URL in a real browser and verify HTTP 200,
-   the Snapmatch title, the read-only `connectionChecks/web` connectivity marker, and no page
-   errors. Keep this smoke read-only; production domain writes remain rollout-gated.
+   the Snapmatch title, the `connectionChecks/web` connectivity marker, and no page errors. When
+   production domain sync is enabled, also require the generated `PLAYER.#####` alias and a bounded
+   Join the Fight transition to its Game queue.
 6. Report the full SHA, PR/check links, Firebase Hosting URL, and each proof separately. An optional
    Pages result—green, red, or skipped—is never canonical Hosting evidence.
 
@@ -163,7 +165,8 @@ load-bearing for the canonical target.
 ```
 Use the selected app in place of `web`. The rewrite serves the SPA shell for a direct navigation;
 static asset files still win before the rewrite. Keep Firestore rules/index config in the same root
-Firebase configuration when Firestore is enabled.
+Firebase configuration when Firestore is enabled. Keep the browser-session anonymous Auth provider
+in that root configuration too, but deploy it separately with `bun run firebase:deploy:auth`.
 
 ### Canonical Firebase Hosting build and deploy
 
@@ -173,10 +176,12 @@ freshly fetched `origin/main` SHA, use the repository-owned commands:
 ```bash
 bun install --frozen-lockfile
 bun run check
-bun run firebase:deploy:hosting
+bun run firebase:deploy:production
 ```
 
-The last command is Hosting-only and runs the production build through Firebase's predeploy hook.
+The last command is Hosting-only and runs the production build through Firebase's predeploy hook
+with domain synchronization explicitly enabled. `firebase:deploy:hosting` is the isolated static
+Hosting command and follows the repository-default disabled domain boundary.
 Local Firebase CLI authentication is operator state; never commit or print service-account JSON,
 private keys, refresh tokens, or `FIREBASE_TOKEN`. The Firebase project ID and browser Web config
 are public identifiers, not credentials.

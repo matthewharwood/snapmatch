@@ -81,12 +81,27 @@ require_regex package.json \
   '"firebase:deploy"[[:space:]]*:[[:space:]]*"firebase deploy --only hosting --project snapmatch-b9c4d"' \
   "the default Firebase deploy must remain Hosting-only"
 require_regex package.json \
+  '"firebase:deploy:auth"[[:space:]]*:[[:space:]]*"firebase deploy --only auth --project snapmatch-b9c4d"' \
+  "Auth deployment must remain a separate explicit command"
+require_regex package.json \
   '"firebase:deploy:hosting"[[:space:]]*:[[:space:]]*"firebase deploy --only hosting --project snapmatch-b9c4d"' \
   "the explicit Hosting deploy must remain Hosting-only"
+require_regex package.json \
+  '"firebase:deploy:production"[[:space:]]*:[[:space:]]*"VITE_FIREBASE_DOMAIN_SYNC_ENABLED=true firebase deploy --only hosting --project snapmatch-b9c4d"' \
+  "the production Hosting deploy must explicitly enable domain synchronization"
 require_regex package.json \
   '"firebase:deploy:firestore"[[:space:]]*:[[:space:]]*"firebase deploy --only firestore --project snapmatch-b9c4d"' \
   "Firestore deployment must remain a separate owner-approved command"
 
+if ! bun -e '
+  const config = await Bun.file("firebase.json").json();
+  const providers = config.auth?.providers;
+  if (!providers || providers.anonymous !== true || Object.keys(providers).length !== 1) {
+    process.exit(1);
+  }
+'; then
+  fail "Firebase Auth must declare only the anonymous provider under auth.providers"
+fi
 require_regex firebase.json \
   '"public"[[:space:]]*:[[:space:]]*"apps/web/dist/client"' \
   "Firebase Hosting must publish the built web client artifact"
