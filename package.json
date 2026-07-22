@@ -20,6 +20,7 @@
     "firebase:emulators": "firebase emulators:start --only auth,firestore,hosting --project demo-snapmatch",
     "firebase:emulators:rules": "firebase emulators:start --only auth,firestore --project demo-snapmatch",
     "firebase:deploy": "firebase deploy --only hosting --project snapmatch-b9c4d",
+    "firebase:deploy:auth": "firebase deploy --only auth --project snapmatch-b9c4d",
     "firebase:deploy:firestore": "firebase deploy --only firestore --project snapmatch-b9c4d",
     "firebase:deploy:hosting": "firebase deploy --only hosting --project snapmatch-b9c4d",
     "gen:app": "turbo gen app",

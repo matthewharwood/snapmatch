@@ -13,10 +13,10 @@ The repository implements the ephemeral World/PlayerSession/Game protocol, Secur
 application-owned replica/outbox, browser-session lifecycle, exact-receipt reconciliation, and
 browser-only synchronization boundary. The isolated Rules suite passes 35 of 35 cases; the live Web
 SDK emulator suite passes its full three-principal flow with 1 test, 0 failures, and 280 assertions.
-Production runs with
-`VITE_FIREBASE_DOMAIN_SYNC_ENABLED=false`; only Hosting and the immutable `connectionChecks/web`
-sentinel read are live. Domain Rules/indexes and traffic remain undeployed until the rollout
-checkpoint is approved.
+The repository default remains `VITE_FIREBASE_DOMAIN_SYNC_ENABLED=false`, while approved production
+releases build with it set to `true`. Anonymous Auth, domain Rules, and the required Game composite
+index are live. Billing-disabled TTL field overrides remain unapplied; logical deadlines continue to
+own correctness and TTL remains eventual cleanup only.
 
 `STATE_ARCHITECTURE.md` is the durable protocol decision and `WIREFRAMES.md` maps that protocol to
 the reviewed low-fi lobby-to-report screen contract; it does not prove shipped UI.
@@ -148,8 +148,10 @@ default Hosting deploy.
   naming the failed provider. A green or skipped Pages run never proves Firebase Hosting is live.
 - Keep Firebase Web config in validated public `VITE_*` values. Never expose Admin/service-account
   credentials, private keys, `FIREBASE_TOKEN`, or server secrets to the browser.
-- Keep `firebase.json`, `.firebaserc`, `firestore.rules`, and `firestore.indexes.json` authoritative in
-  the repository. Rules are deny-by-default; do not weaken them to make a client check pass.
+- Keep the anonymous Auth provider, Hosting, Firestore Rules, and indexes authoritative in
+  `firebase.json`, `.firebaserc`, `firestore.rules`, and `firestore.indexes.json`. Deploy Auth,
+  Hosting, and Firestore through their separate commands. Rules are deny-by-default; do not weaken
+  them to make a client check pass.
 - The MVP has one World (`main`), browser-session anonymous Auth, one PlayerSession per tab, eight
   total room seats (exactly two performers and up to six audience members), and no durable account
   or match history. On first arrival, including an invite deep link, the browser creates a UUID
@@ -186,8 +188,8 @@ default Hosting deploy.
   so an abandoned room cannot live forever. Accepted terminal transitions replace `purgeAt` with
   exactly one hour after the logical end. Firestore TTL is eventual cleanup and must never be used
   for correctness.
-- Keep production domain synchronization disabled until the owner approves the Rules/index and
-  traffic rollout. A Hosting deployment does not imply permission to deploy Firestore Rules.
+- Keep the repository default for domain synchronization disabled. Production enablement is an
+  explicit release environment setting and does not couple Auth, Hosting, or Firestore deployments.
 - Keep TanStack Router error and not-found boundaries wired at both the root route and router levels.
 - During prerender, error boundaries must rethrow so build-time failures cannot become static error
   pages.
@@ -262,6 +264,7 @@ bun run firebase:emulators         # local Auth + Firestore + Hosting (requires 
 bun run test:rules                 # isolated demo-project Rules suite (35/35 passing)
 bun run test:runtime-emulator      # live Web SDK three-principal flow (1 test, 280 assertions)
 bun run firebase:deploy            # build and deploy Hosting only
+bun run firebase:deploy:auth       # provision only the anonymous Auth provider
 bun run firebase:deploy:firestore  # explicit, owner-approved Rules/index rollout only
 ```
 

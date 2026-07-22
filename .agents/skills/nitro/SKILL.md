@@ -62,8 +62,8 @@ GitHub Pages compatibility is an optional layer on the same artifact.
 - The package is `nitro` (v3), not `nitropack` (v2). Imports come from `nitro` / `nitro/vite` / `nitro/storage` if you ever need them — but you generally won't, because TanStack Start mediates.
 - The Hosting deploy publishes one selected app per run. Keep the workflow selector and
   `firebase.json.hosting.public` aligned; fail before deploy if that artifact does not exist.
-- The default `firebase:deploy` is Hosting-only. Domain Rules/index deployment and
-  `VITE_FIREBASE_DOMAIN_SYNC_ENABLED=true` are separate, explicit owner-approved rollout actions;
+- The default `firebase:deploy` is Hosting-only. Anonymous Auth provisioning, domain Rules/index
+  deployment, and `VITE_FIREBASE_DOMAIN_SYNC_ENABLED=true` are separate, explicit rollout actions;
   never couple them to a static artifact publish.
 - Firebase Hosting is static infrastructure, not an application backend. Do not add Nitro server
   handlers or claim that Auth, App Check, or Firestore reconciliation exists because Hosting works.
@@ -104,8 +104,9 @@ successful Firebase Hosting CLI output, and a live canonical-site smoke. Missing
    the release only when the command exits zero and Firebase reports the Hosting version released.
    Never substitute the Firestore deploy command.
 5. Load the canonical `https://snapmatch-b9c4d.web.app/` URL in a real browser and verify HTTP 200,
-   the Snapmatch title, the read-only `connectionChecks/web` connectivity marker, and no page
-   errors. Keep this smoke read-only; production domain writes remain rollout-gated.
+   the Snapmatch title, the `connectionChecks/web` connectivity marker, and no page errors. When
+   production domain sync is enabled, also require the generated `PLAYER.#####` alias and a bounded
+   Join the Fight transition to its Game queue.
 6. Report the full SHA, PR/check links, Firebase Hosting URL, and each proof separately. An optional
    Pages result—green, red, or skipped—is never canonical Hosting evidence.
 
@@ -163,7 +164,8 @@ load-bearing for the canonical target.
 ```
 Use the selected app in place of `web`. The rewrite serves the SPA shell for a direct navigation;
 static asset files still win before the rewrite. Keep Firestore rules/index config in the same root
-Firebase configuration when Firestore is enabled.
+Firebase configuration when Firestore is enabled. Keep the browser-session anonymous Auth provider
+in that root configuration too, but deploy it separately with `bun run firebase:deploy:auth`.
 
 ### Canonical Firebase Hosting build and deploy
 

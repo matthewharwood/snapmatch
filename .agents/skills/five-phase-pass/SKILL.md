@@ -66,9 +66,9 @@ mirror, not Firebase deployment automation, and preserve the exact-main release 
 For remote-state changes, audit at least the `t3-env`, `idb`, `jotai`, `nitro`, and
 `five-phase-pass` skills and their mirrors. State what is implemented separately from what is live in
 production. Snapmatch implements browser-session anonymous Auth, domain schemas/Rules, a namespaced
-IDB replica/outbox, and exact receipt reconciliation, while production domain sync remains disabled
-and `connectionChecks/web` remains the only production read. Do not infer App Check, a trusted game
-arbiter, or production domain traffic from the implemented client boundary.
+IDB replica/outbox, and exact receipt reconciliation. Approved production releases enable domain
+sync through a release-only environment override and provision anonymous Auth, Rules, and indexes
+through separate commands. Do not infer App Check or a trusted game arbiter from that live boundary.
 
 The current remote-state convention uses IDB version 5: version 4 introduced compound
 replica/tombstone keys and its validating v3 rescue migration, while version 5 adds durable
@@ -112,8 +112,8 @@ aligned: eight total seats (two performers plus at most six audience), automatic
 `PLAYER.#####` browser-session identity, an authoritative 60-second `pendingEndsAt`, non-null
 pre-scheduled active-document `purgeAt` with an exact terminal-time reset, and invite hydration through
 Firestore → Zod → IDB → Jotai. Components and routes may invoke the application command or
-hydration facade, but must not import Firestore. These implemented boundaries remain independently
-gated from production domain traffic.
+hydration facade, but must not import Firestore. Auth, Hosting, Firestore configuration, and the
+domain-sync build override remain independently deployed and evidenced.
 
 When the task includes landing or deployment, do not collapse evidence across systems. Require the
 PR gate, record the freshly fetched `origin/main` SHA, deploy Hosting-only from a clean worktree at
