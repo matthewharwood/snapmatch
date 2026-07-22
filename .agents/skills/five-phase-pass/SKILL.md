@@ -116,8 +116,9 @@ hydration facade, but must not import Firestore. Auth, Hosting, Firestore config
 domain-sync build override remain independently deployed and evidenced.
 
 When the task includes landing or deployment, do not collapse evidence across systems. Require the
-PR gate, record the freshly fetched `origin/main` SHA, deploy Hosting-only from a clean worktree at
-that exact SHA, and smoke the canonical Firebase URL in a real browser. A successful or skipped
+PR gate, record the freshly fetched `origin/main` SHA, run the Hosting-only
+`firebase:deploy:production` command from a clean worktree at that exact SHA, and smoke the canonical
+Firebase URL in a real browser. A successful or skipped
 `optional-github-pages` run is never evidence that Firebase Hosting was released.
 
 Report any intentionally app-only or template-only differences. Do not copy game rules or content

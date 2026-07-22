@@ -97,8 +97,9 @@ On page load, the home route performs a bounded Firestore proof:
 
 The sentinel is operational telemetry, not game state. The domain path uses browser-session
 anonymous Auth, immutable commands/receipts, revision and phase preconditions, and deny-by-default
-Rules. It is independently gated by `VITE_FIREBASE_DOMAIN_SYNC_ENABLED`; keep that value `false` in
-production until the explicit Rules/index and traffic rollout is approved.
+Rules. The repository default for `VITE_FIREBASE_DOMAIN_SYNC_ENABLED` remains `false`; the approved
+production Hosting command injects `true`, while Auth and Firestore configuration deploy through
+their own explicit commands.
 
 ## Development
 
@@ -168,8 +169,10 @@ bun run firebase:deploy
 ```
 
 The Hosting predeploy hook runs the production build. Use `firebase:deploy:hosting` when isolating
-Hosting. Browser-session anonymous Auth is declared in `firebase.json` and provisioned separately
-with `firebase:deploy:auth`; no email, phone, or social provider is enabled.
+Hosting without domain traffic. Browser-session anonymous Auth has an enable-only declaration in
+`firebase.json` and is provisioned separately with `firebase:deploy:auth`; no email, phone, or
+social provider is declared. The CLI does not disable remote provider drift, so production proof
+must read back that anonymous sign-in is enabled and audit any other provider separately.
 `firebase:deploy:firestore` is also intentionally separate and requires explicit owner approval
 after emulator evidence and index review. `BASE_PATH` must be unset or `/` for Firebase Hosting.
 
@@ -180,7 +183,7 @@ only after enabling Pages with GitHub Actions as its publishing source in the re
 
 For a production release, first pass the PR's full check and merge it. Fetch `origin/main`, record
 its full SHA, and deploy from a clean worktree detached at that exact commit with
-`bun run firebase:deploy:hosting`. Then load `https://snapmatch-b9c4d.web.app/` in a real browser and
+`bun run firebase:deploy:production`. Then load `https://snapmatch-b9c4d.web.app/` in a real browser and
 verify HTTP 200, the Snapmatch title, the read-only Firestore connectivity marker, and no page
 errors. When domain synchronization is enabled for the release, also verify that a generated
 `PLAYER.#####` alias replaces the placeholder and that Join the Fight reaches its Game queue.

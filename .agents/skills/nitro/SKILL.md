@@ -100,9 +100,10 @@ successful Firebase Hosting CLI output, and a live canonical-site smoke. Missing
 3. Confirm `HEAD` equals the freshly fetched `origin/main`, run `bun install --frozen-lockfile`, and
    run `bun run check`. When diagnosing stale build output, force the selected app's Turbo build
    instead of accepting cached logs as the only build evidence.
-4. Run `bun run firebase:deploy:hosting`. The `firebase.json` predeploy hook builds the app; accept
-   the release only when the command exits zero and Firebase reports the Hosting version released.
-   Never substitute the Firestore deploy command.
+4. Run `bun run firebase:deploy:production`. It remains Hosting-only, while explicitly injecting
+   `VITE_FIREBASE_DOMAIN_SYNC_ENABLED=true` into the `firebase.json` predeploy build. Accept the
+   release only when the command exits zero and Firebase reports the Hosting version released.
+   Never substitute or couple the Auth or Firestore deploy commands.
 5. Load the canonical `https://snapmatch-b9c4d.web.app/` URL in a real browser and verify HTTP 200,
    the Snapmatch title, the `connectionChecks/web` connectivity marker, and no page errors. When
    production domain sync is enabled, also require the generated `PLAYER.#####` alias and a bounded
@@ -175,10 +176,12 @@ freshly fetched `origin/main` SHA, use the repository-owned commands:
 ```bash
 bun install --frozen-lockfile
 bun run check
-bun run firebase:deploy:hosting
+bun run firebase:deploy:production
 ```
 
-The last command is Hosting-only and runs the production build through Firebase's predeploy hook.
+The last command is Hosting-only and runs the production build through Firebase's predeploy hook
+with domain synchronization explicitly enabled. `firebase:deploy:hosting` is the isolated static
+Hosting command and follows the repository-default disabled domain boundary.
 Local Firebase CLI authentication is operator state; never commit or print service-account JSON,
 private keys, refresh tokens, or `FIREBASE_TOKEN`. The Firebase project ID and browser Web config
 are public identifiers, not credentials.

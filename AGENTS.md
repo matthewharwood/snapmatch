@@ -14,9 +14,10 @@ application-owned replica/outbox, browser-session lifecycle, exact-receipt recon
 browser-only synchronization boundary. The isolated Rules suite passes 35 of 35 cases; the live Web
 SDK emulator suite passes its full three-principal flow with 1 test, 0 failures, and 280 assertions.
 The repository default remains `VITE_FIREBASE_DOMAIN_SYNC_ENABLED=false`, while approved production
-releases build with it set to `true`. Anonymous Auth, domain Rules, and the required Game composite
-index are live. Billing-disabled TTL field overrides remain unapplied; logical deadlines continue to
-own correctness and TTL remains eventual cleanup only.
+releases build with it set to `true`. Domain Rules and the required Game composite index are live;
+anonymous Auth is declared as a separate enable-only deployment and must be read back after release.
+Billing-disabled TTL field overrides remain unapplied; logical deadlines continue to own correctness
+and TTL remains eventual cleanup only.
 
 `STATE_ARCHITECTURE.md` is the durable protocol decision and `WIREFRAMES.md` maps that protocol to
 the reviewed low-fi lobby-to-report screen contract; it does not prove shipped UI.
@@ -266,6 +267,7 @@ bun run test:runtime-emulator      # live Web SDK three-principal flow (1 test, 
 bun run firebase:deploy            # build and deploy Hosting only
 bun run firebase:deploy:auth       # provision only the anonymous Auth provider
 bun run firebase:deploy:firestore  # explicit, owner-approved Rules/index rollout only
+bun run firebase:deploy:production # Hosting with production domain synchronization enabled
 ```
 
 Use the focused skills under `.agents/skills/` for stack-specific implementation details. Treat

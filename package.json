@@ -23,6 +23,7 @@
     "firebase:deploy:auth": "firebase deploy --only auth --project snapmatch-b9c4d",
     "firebase:deploy:firestore": "firebase deploy --only firestore --project snapmatch-b9c4d",
     "firebase:deploy:hosting": "firebase deploy --only hosting --project snapmatch-b9c4d",
+    "firebase:deploy:production": "VITE_FIREBASE_DOMAIN_SYNC_ENABLED=true firebase deploy --only hosting --project snapmatch-b9c4d",
     "gen:app": "turbo gen app",
     "test:emulators": "FIREBASE_SKIP_UPDATE_CHECK=true firebase emulators:exec --only auth,firestore --project demo-snapmatch 'bun test tests/firestore.rules.test.ts && bun test tests/firestore.runtime-emulator.test.ts'",
     "test:rules": "FIREBASE_SKIP_UPDATE_CHECK=true firebase emulators:exec --only auth,firestore --project demo-snapmatch 'bun test tests/firestore.rules.test.ts'",

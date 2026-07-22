@@ -87,12 +87,18 @@ require_regex package.json \
   '"firebase:deploy:hosting"[[:space:]]*:[[:space:]]*"firebase deploy --only hosting --project snapmatch-b9c4d"' \
   "the explicit Hosting deploy must remain Hosting-only"
 require_regex package.json \
+  '"firebase:deploy:production"[[:space:]]*:[[:space:]]*"VITE_FIREBASE_DOMAIN_SYNC_ENABLED=true firebase deploy --only hosting --project snapmatch-b9c4d"' \
+  "the production Hosting deploy must explicitly enable domain synchronization"
+require_regex package.json \
   '"firebase:deploy:firestore"[[:space:]]*:[[:space:]]*"firebase deploy --only firestore --project snapmatch-b9c4d"' \
   "Firestore deployment must remain a separate owner-approved command"
 
 require_regex firebase.json \
   '"anonymous"[[:space:]]*:[[:space:]]*true' \
   "Firebase Auth must provision the anonymous provider required by browser sessions"
+if grep -E -q '"(emailPassword|googleSignIn)"' firebase.json; then
+  fail "Firebase Auth configuration may declare only the anonymous provider"
+fi
 require_regex firebase.json \
   '"public"[[:space:]]*:[[:space:]]*"apps/web/dist/client"' \
   "Firebase Hosting must publish the built web client artifact"
