@@ -5,7 +5,10 @@
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: local("PP Mori Regular"), local("PP Mori");
+  src:
+    url("../assets/fonts/PPMori-Regular.woff2") format("woff2"),
+    local("PP Mori Regular"),
+    local("PP Mori");
 }
 
 @font-face {
@@ -13,7 +16,10 @@
   font-style: normal;
   font-weight: 600;
   font-display: swap;
-  src: local("PP Mori SemiBold"), local("PP Mori Semibold");
+  src:
+    url("../assets/fonts/PPMori-Semibold.woff2") format("woff2"),
+    local("PP Mori SemiBold"),
+    local("PP Mori Semibold");
 }
 
 @theme {

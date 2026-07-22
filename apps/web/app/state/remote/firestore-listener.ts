@@ -35,6 +35,40 @@ export type ConfirmedListenerOptions<T> = {
   onError: (error: Error) => void;
 };
 
+type ConfirmedQueryDocument = {
+  ref: { path: string };
+  data: () => unknown;
+};
+
+export function decodeConfirmedCollectionSnapshot<S extends z.ZodType>(
+  previousPaths: ReadonlySet<string>,
+  documents: readonly ConfirmedQueryDocument[],
+  schema: S,
+  onInvalid: (invalid: InvalidFirestoreSnapshot) => void,
+): {
+  changes: ConfirmedDocumentEvent<z.infer<S>>[];
+  paths: Set<string>;
+} {
+  const paths = new Set(documents.map((document) => document.ref.path));
+  const changes: ConfirmedDocumentEvent<z.infer<S>>[] = [];
+  for (const path of previousPaths) {
+    if (!paths.has(path)) changes.push({ kind: "delete", path });
+  }
+  for (const document of documents) {
+    const raw = document.data();
+    try {
+      changes.push({
+        kind: "upsert",
+        path: document.ref.path,
+        value: decodeFirestoreDocument(schema, raw),
+      });
+    } catch (error) {
+      onInvalid({ path: document.ref.path, raw, error: asError(error) });
+    }
+  }
+  return { changes, paths };
+}
+
 function asError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
 }
@@ -89,6 +123,7 @@ export function subscribeConfirmedQuery<S extends z.ZodType>(
   schema: S,
   options: ConfirmedListenerOptions<ConfirmedCollectionEvent<z.infer<S>>>,
 ): Unsubscribe {
+  let confirmedPaths = new Set<string>();
   return onSnapshot(
     query,
     { includeMetadataChanges: true },
@@ -96,26 +131,21 @@ export function subscribeConfirmedQuery<S extends z.ZodType>(
       const metadata = diagnostics(snapshot.metadata.fromCache, snapshot.metadata.hasPendingWrites);
       options.onDiagnostics?.(metadata);
       if (metadata.fromCache || metadata.hasPendingWrites) return;
-      const changes: ConfirmedDocumentEvent<z.infer<S>>[] = [];
-      for (const change of snapshot.docChanges()) {
-        if (change.type === "removed") {
-          changes.push({ kind: "delete", path: change.doc.ref.path });
-          continue;
-        }
-        const raw = change.doc.data();
-        try {
-          changes.push({
-            kind: "upsert",
-            path: change.doc.ref.path,
-            value: decodeFirestoreDocument(schema, raw),
-          });
-        } catch (error) {
-          const invalid = { path: change.doc.ref.path, raw, error: asError(error) };
+      // Treat each bounded server-confirmed query snapshot as authoritative.
+      // A local add/remove is first observed with pending writes and filtered
+      // above; its acknowledgement can otherwise be metadata-only and absent
+      // from docChanges(), leaving the durable replica stale until reload.
+      const confirmed = decodeConfirmedCollectionSnapshot(
+        confirmedPaths,
+        snapshot.docs,
+        schema,
+        (invalid) => {
           if (options.onInvalid) options.onInvalid(invalid);
           else options.onError(invalid.error);
-        }
-      }
-      if (changes.length > 0) options.onConfirmed({ changes });
+        },
+      );
+      confirmedPaths = confirmed.paths;
+      if (confirmed.changes.length > 0) options.onConfirmed({ changes: confirmed.changes });
     },
     options.onError,
   );

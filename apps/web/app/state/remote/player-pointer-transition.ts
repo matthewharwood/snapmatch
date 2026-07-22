@@ -3,7 +3,20 @@ import {
   ActiveSessionPointerSchema,
   buildReplicaNamespaceKey,
   type PlayerSession,
+  ReplicaNamespaceSchema,
 } from "@snapmatch/schemas";
+
+/** Strip pointer-only ownership metadata before starting a strict Game lane. */
+export function gameNamespaceForPointer(pointer: ActiveSessionPointer) {
+  if (pointer.gameId === null) return null;
+  return ReplicaNamespaceSchema.parse({
+    namespaceKey: pointer.namespaceKey,
+    authUid: pointer.authUid,
+    worldId: pointer.worldId,
+    playerSessionId: pointer.playerSessionId,
+    gameId: pointer.gameId,
+  });
+}
 
 /** Pure mapping used only after a server-confirmed PlayerSession IDB commit. */
 export function pointerForConfirmedPlayerSession(

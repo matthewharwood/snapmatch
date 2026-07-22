@@ -14,10 +14,46 @@ import {
 import {
   COORDINATOR_COMMAND_PAGE_SIZE,
   type CoordinatorCommandPageEntry,
+  createDeferredListener,
   reconcileProjectionCheckpoint,
   subscribeCoordinatorCommandPageDrain,
   toReplicaUpsert,
 } from "./snapmatch-firestore-repository";
+
+describe("deferred listener lifecycle", () => {
+  test("starts once after confirmation and cannot restart after stop", () => {
+    let subscribeCount = 0;
+    let unsubscribeCount = 0;
+    const listener = createDeferredListener(() => {
+      subscribeCount += 1;
+      return () => {
+        unsubscribeCount += 1;
+      };
+    });
+
+    expect(subscribeCount).toBe(0);
+    listener.start();
+    listener.start();
+    expect(subscribeCount).toBe(1);
+    listener.stop();
+    listener.stop();
+    listener.start();
+    expect(unsubscribeCount).toBe(1);
+    expect(subscribeCount).toBe(1);
+  });
+
+  test("stopping before confirmation prevents a late listener", () => {
+    let subscribeCount = 0;
+    const listener = createDeferredListener(() => {
+      subscribeCount += 1;
+      return () => undefined;
+    });
+
+    listener.stop();
+    listener.start();
+    expect(subscribeCount).toBe(0);
+  });
+});
 
 const resolved = (epochMilliseconds: number) =>
   ResolvedTimestampSchema.parse({ state: "resolved", epochMilliseconds });

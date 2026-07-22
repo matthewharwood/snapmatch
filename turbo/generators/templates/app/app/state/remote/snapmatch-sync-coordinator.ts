@@ -1,4 +1,5 @@
 import {
+  type Command,
   CURRENT_SCHEMA_VERSION,
   FirebaseAuthUidSchema,
   type Game,
@@ -130,6 +131,18 @@ export function isTerminalOutboxBlock(
   }
 }
 
+export function shouldProcessCoordinatorCommand(
+  command: Pick<Command, "actorSessionId" | "kind">,
+  coordinatorSessionId: string,
+): boolean {
+  if (command.kind === "create-session" || command.kind === "create-game") return false;
+  return (
+    command.actorSessionId === coordinatorSessionId ||
+    command.kind === "join-as-performer" ||
+    command.kind === "join-as-audience"
+  );
+}
+
 export type RemoteSyncCoordinatorOptions = {
   onLifecycle: (lifecycle: SyncLifecycle) => void;
   onState: (state: DurableNamespaceState) => void;
@@ -226,9 +239,7 @@ export function createRemoteSyncCoordinator(
         for (const command of commands) {
           if (
             processedCommandIds.has(command.commandId) ||
-            (command.actorSessionId !== activeNamespace.playerSessionId &&
-              command.kind !== "join-as-performer" &&
-              command.kind !== "join-as-audience")
+            !shouldProcessCoordinatorCommand(command, activeNamespace.playerSessionId)
           ) {
             continue;
           }

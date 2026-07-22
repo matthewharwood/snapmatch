@@ -117,7 +117,12 @@ function MatchQueue() {
     pointerGameId !== null && pointerGameId !== gameId
       ? "Leave your current match before joining this invite."
       : undefined;
+  const sessionFeedback =
+    playerSessionId === null || currentPlayer?.id !== playerSessionId
+      ? "Preparing your player session..."
+      : undefined;
 
+  // oxlint-disable-next-line react-doctor/no-set-state-after-await-in-effect -- Every post-await write is gated by `cancelled`; retry callbacks start a fresh guarded invocation.
   useEffect(() => {
     // A rejected audience race increments this token to restart exact discovery.
     void joinRetryToken;
@@ -324,7 +329,7 @@ function MatchQueue() {
         label: "Players in this match",
         slots: participantSlots(participants),
       }}
-      feedback={feedback ?? membershipFeedback}
+      feedback={feedback ?? membershipFeedback ?? sessionFeedback}
     />
   );
 }

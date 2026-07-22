@@ -30,7 +30,10 @@ import {
   createBrowserSessionController,
 } from "./browser-session-controller";
 import { getFirestoreClient } from "./firebase-client";
-import { pointerForConfirmedPlayerSession } from "./player-pointer-transition";
+import {
+  gameNamespaceForPointer,
+  pointerForConfirmedPlayerSession,
+} from "./player-pointer-transition";
 import {
   createProspectiveGameSyncLane,
   type ProspectiveGameSyncLane,
@@ -54,6 +57,7 @@ import {
 } from "./snapmatch-sync-coordinator";
 
 const CLOCK_INTERVAL_MS = 250;
+const LOBBY_SESSION_CONFIRMATION_TIMEOUT_MS = 20_000;
 
 let sessionCoordinator: RemoteSyncCoordinator | null = null;
 let gameCoordinator: RemoteSyncCoordinator | null = null;
@@ -277,8 +281,7 @@ export function requestRemoteSync(pointer: ActiveSessionPointer | null): Promise
         return;
       }
 
-      const gameNamespace =
-        pointer?.gameId === null || pointer === null ? null : ReplicaNamespaceSchema.parse(pointer);
+      const gameNamespace = pointer === null ? null : gameNamespaceForPointer(pointer);
       const prospectiveLane = getProspectiveGameSyncLane();
       let gameTransition: Promise<void>;
       if (pointer === null) {
@@ -313,6 +316,56 @@ export async function startBrowserSession(displayName?: unknown) {
   const controller = getBrowserSessionController();
   if (controller === null) throw new Error("Remote session state is disabled");
   return controller.start(displayName);
+}
+
+function confirmedLobbyPlayer(playerSessionId: string): PlayerSession | null {
+  const pointer = appStore.get(activeSessionPointerAtom);
+  const player = appStore.get(currentPlayerSessionAtom);
+  if (
+    pointer?.playerSessionId !== playerSessionId ||
+    pointer.gameId !== null ||
+    player?.id !== playerSessionId ||
+    player.state !== "lobby"
+  ) {
+    return null;
+  }
+  return player;
+}
+
+/**
+ * Action handlers use this to bridge the short gap between the local UUID/name
+ * claim becoming durable and the exact server-confirmed lobby PlayerSession
+ * reaching IDB/Jotai. It never fabricates membership or bypasses the outbox.
+ */
+export async function ensureLobbyPlayerSession(): Promise<PlayerSession> {
+  const session = await startBrowserSession();
+  const playerSessionId = session.pointer.playerSessionId;
+  const confirmed = confirmedLobbyPlayer(playerSessionId);
+  if (confirmed !== null) return confirmed;
+
+  return new Promise<PlayerSession>((resolve, reject) => {
+    let settled = false;
+    let unsubscribe: () => void = () => undefined;
+    const timeout = globalThis.setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      unsubscribe();
+      reject(
+        new Error("Your player session could not be confirmed. Check the connection and retry."),
+      );
+    }, LOBBY_SESSION_CONFIRMATION_TIMEOUT_MS);
+    const check = () => {
+      if (settled) return;
+      const next = confirmedLobbyPlayer(playerSessionId);
+      if (next === null) return;
+      settled = true;
+      globalThis.clearTimeout(timeout);
+      unsubscribe();
+      resolve(next);
+    };
+    unsubscribe = appStore.sub(currentPlayerSessionAtom, check);
+    check();
+  });
 }
 
 export async function abandonBrowserSession(reason?: "user-request" | "session-rotation") {

@@ -3,10 +3,14 @@ import {
   ActiveSessionPointerSchema,
   CURRENT_SCHEMA_VERSION,
   PlayerSessionSchema,
+  ReplicaNamespaceSchema,
   ResolvedTimestampSchema,
 } from "@snapmatch/schemas";
 
-import { pointerForConfirmedPlayerSession } from "./player-pointer-transition";
+import {
+  gameNamespaceForPointer,
+  pointerForConfirmedPlayerSession,
+} from "./player-pointer-transition";
 
 const AUTH_UID = "anonymous-auth-uid-000001";
 const SESSION_ID = "11111111-1111-4111-8111-111111111111";
@@ -71,5 +75,23 @@ describe("authoritative PlayerSession pointer choreography", () => {
       pointerForConfirmedPlayerSession(pointer(), player("game", OTHER_SESSION_ID)),
     ).toBeNull();
     expect(pointerForConfirmedPlayerSession(pointer(), player("lobby"))).toBeNull();
+  });
+});
+
+describe("strict Game namespace projection", () => {
+  test("drops pointer-only fields before the confirmed Game lane starts", () => {
+    expect(gameNamespaceForPointer(pointer(GAME_ID))).toEqual(
+      ReplicaNamespaceSchema.parse({
+        namespaceKey: `${AUTH_UID}:main:${SESSION_ID}:${GAME_ID}`,
+        authUid: AUTH_UID,
+        worldId: "main",
+        playerSessionId: SESSION_ID,
+        gameId: GAME_ID,
+      }),
+    );
+  });
+
+  test("keeps a lobby pointer out of the Game lane", () => {
+    expect(gameNamespaceForPointer(pointer())).toBeNull();
   });
 });
