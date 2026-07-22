@@ -2,6 +2,8 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 
 import { RhombusLinks } from ".";
 
+const openGame = () => undefined;
+
 const meta = {
   title: "Components/RhombusLinks",
   component: RhombusLinks,
@@ -25,39 +27,39 @@ const meta = {
       },
       {
         id: "room-three",
-        kind: "placeholder",
-        state: "empty",
-        accessibleLabel: "No game in slot three",
+        kind: "button",
+        onClick: openGame,
+        accessibleLabel: "Open and join game slot three",
       },
       {
         id: "room-four",
-        kind: "placeholder",
-        state: "empty",
-        accessibleLabel: "No game in slot four",
+        kind: "button",
+        onClick: openGame,
+        accessibleLabel: "Open and join game slot four",
       },
       {
         id: "room-five",
-        kind: "placeholder",
-        state: "empty",
-        accessibleLabel: "No game in slot five",
+        kind: "button",
+        onClick: openGame,
+        accessibleLabel: "Open and join game slot five",
       },
       {
         id: "room-six",
-        kind: "placeholder",
-        state: "empty",
-        accessibleLabel: "No game in slot six",
+        kind: "button",
+        onClick: openGame,
+        accessibleLabel: "Open and join game slot six",
       },
       {
         id: "room-seven",
-        kind: "placeholder",
-        state: "empty",
-        accessibleLabel: "No game in slot seven",
+        kind: "button",
+        onClick: openGame,
+        accessibleLabel: "Open and join game slot seven",
       },
       {
         id: "room-eight",
-        kind: "placeholder",
-        state: "empty",
-        accessibleLabel: "No game in slot eight",
+        kind: "button",
+        onClick: openGame,
+        accessibleLabel: "Open and join game slot eight",
       },
     ],
   },

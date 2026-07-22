@@ -8,7 +8,7 @@ import { QueueStatusPropsSchema } from "./schema";
 export const QueueStatus = defineComponent(QueueStatusPropsSchema, (props) => (
   <output
     aria-live="polite"
-    className="inline-flex min-h-16 w-full items-center justify-center gap-4 border-[3px] border-black px-16 sm:min-h-[5.625rem] sm:w-auto xl:min-h-[7.25rem]"
+    className="inline-flex min-h-16 w-full items-center justify-center gap-4 border-[3px] border-black px-10 sm:min-h-20 sm:w-auto sm:px-12"
   >
     <Hourglass aria-hidden="true" className="size-8" strokeWidth={1.75} />
     <Typography as="span" variant="button">

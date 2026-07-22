@@ -1,7 +1,12 @@
-import { type Game, GameIdSchema, MAX_GAME_PARTICIPANTS } from "@snapmatch/schemas";
+import {
+  type Game,
+  GameIdSchema,
+  MAX_GAME_PARTICIPANTS,
+  type OutboxEntry,
+} from "@snapmatch/schemas";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useAtomValue } from "jotai";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 
 import { HealthCard } from "~/components/health-card";
 import { LandingPage } from "~/components/landing-page";
@@ -11,23 +16,36 @@ import { buildSeoLinks } from "~/lib/seo";
 import {
   activeSessionPointerAtom,
   activeWorldAtom,
+  appStore,
   currentPlayerSessionAtom,
   openPendingGamesAtom,
 } from "~/state/atoms";
-import { submitGameCommandIntent } from "~/state/remote/remote-sync-host";
+import { rotateMatchmakingCandidates } from "~/state/matchmaking";
+import {
+  discoverInvitedGame,
+  ensureLobbyPlayerSession,
+  submitGameCommandIntent,
+  waitForGameCommandSettlement,
+} from "~/state/remote/remote-sync-host";
 import { defaultPlayerDisplayName } from "~/state/remote/snapmatch-session-runtime";
 
 const GAME_SLOT_COUNT = 8;
 
-function openGameSlots(games: readonly Game[]): RhombusSlotProps[] {
+function openGameSlots(
+  games: readonly Game[],
+  createGame: () => void,
+  disabled: boolean,
+): RhombusSlotProps[] {
   return Array.from({ length: GAME_SLOT_COUNT }, (_, index) => {
     const game = games[index];
     if (game === undefined) {
       return {
         id: `empty-game-${index + 1}`,
-        kind: "placeholder",
-        state: "empty",
-        accessibleLabel: `No active game in slot ${index + 1}`,
+        kind: "button",
+        onClick: createGame,
+        disabled,
+        busy: disabled,
+        accessibleLabel: `Open and join game slot ${index + 1}`,
       };
     }
     if (game.participantCount >= MAX_GAME_PARTICIPANTS) {
@@ -42,9 +60,21 @@ function openGameSlots(games: readonly Game[]): RhombusSlotProps[] {
       id: game.id,
       kind: "link",
       href: `/match/${game.id}`,
-      accessibleLabel: `Join active game ${game.id}`,
+      disabled,
+      busy: disabled,
+      accessibleLabel: disabled
+        ? `Active game ${game.id} is temporarily unavailable while matchmaking`
+        : `Join active game ${game.id}`,
     };
   });
+}
+
+function terminalCommandMessage(entry: OutboxEntry): string {
+  if (entry.status === "rejected") return entry.receipt.message;
+  if (entry.status === "dead-letter") {
+    return entry.lastError ?? "The matchmaking command expired before it could be confirmed.";
+  }
+  return "The matchmaking command could not be verified safely.";
 }
 
 export const Route = createFileRoute("/")({
@@ -56,37 +86,101 @@ function Home() {
   const navigate = useNavigate({ from: "/" });
   const pointer = useAtomValue(activeSessionPointerAtom);
   const player = useAtomValue(currentPlayerSessionAtom);
-  const world = useAtomValue(activeWorldAtom);
   const games = useAtomValue(openPendingGamesAtom);
+  const joinableGames = games.filter(
+    (game) =>
+      game.participantCount < MAX_GAME_PARTICIPANTS && game.rightPerformerSessionId === null,
+  );
   const [feedback, setFeedback] = useState<string>();
+  const matchmakingRound = useRef(0);
   const [isPending, startTransition] = useTransition();
   const playerLabel =
     player?.displayName ??
     (pointer === null ? "PLAYER.-----" : defaultPlayerDisplayName(pointer.playerSessionId));
 
-  const createGame = () => {
-    if (
-      pointer === null ||
-      pointer.gameId !== null ||
-      player?.id !== pointer.playerSessionId ||
-      player.state !== "lobby"
-    ) {
-      setFeedback("Preparing your player session. Try again in a moment.");
-      return;
+  const createAndOpenGame = async () => {
+    const command = await submitGameCommandIntent({
+      kind: "create-game",
+      catalogVersion: appStore.get(activeWorldAtom)?.publishedCatalogVersion ?? 1,
+    });
+    const settlement = await waitForGameCommandSettlement(command);
+    if (settlement.status !== "acknowledged") {
+      throw new Error(terminalCommandMessage(settlement));
     }
-    setFeedback(undefined);
+    // oxlint-disable-next-line react-doctor/tanstack-start-no-navigate-in-render -- This helper runs only from click-triggered Transition Actions, never during render.
+    await navigate({
+      to: "/match/$gameId",
+      params: { gameId: GameIdSchema.parse(command.gameId) },
+    });
+  };
+
+  const createGame = () => {
+    setFeedback("Preparing your player session...");
     startTransition(async () => {
       try {
-        const command = await submitGameCommandIntent({
-          kind: "create-game",
-          catalogVersion: world?.publishedCatalogVersion ?? 1,
-        });
-        await navigate({
-          to: "/match/$gameId",
-          params: { gameId: GameIdSchema.parse(command.gameId) },
-        });
+        await ensureLobbyPlayerSession();
+        setFeedback(undefined);
+        await createAndOpenGame();
       } catch (error) {
         setFeedback(error instanceof Error ? error.message : "Unable to create the match.");
+      }
+    });
+  };
+
+  const joinFight = () => {
+    setFeedback("Preparing your player session...");
+    startTransition(async () => {
+      try {
+        const confirmedPlayer = await ensureLobbyPlayerSession();
+        const availableGames = appStore
+          .get(openPendingGamesAtom)
+          .filter(
+            (game) =>
+              game.participantCount < MAX_GAME_PARTICIPANTS &&
+              game.createdBySessionId !== confirmedPlayer.id &&
+              game.rightPerformerSessionId === null,
+          )
+          .slice(0, GAME_SLOT_COUNT);
+        const candidates = rotateMatchmakingCandidates(
+          availableGames,
+          confirmedPlayer.id,
+          matchmakingRound.current,
+        );
+        matchmakingRound.current += 1;
+
+        for (const candidate of candidates) {
+          setFeedback("Finding the next open match...");
+          const game = await discoverInvitedGame(candidate.id);
+          if (
+            game?.status !== "pending" ||
+            game.createdBySessionId === confirmedPlayer.id ||
+            game.participantCount >= MAX_GAME_PARTICIPANTS ||
+            game.rightPerformerSessionId !== null ||
+            game.pendingEndsAt.epochMilliseconds <= Date.now()
+          ) {
+            continue;
+          }
+          const command = await submitGameCommandIntent({
+            kind: "join-as-performer",
+            gameId: game.id,
+            expectedGameRevision: game.revision,
+          });
+          setFeedback("Joining the match queue...");
+          const settlement = await waitForGameCommandSettlement(command);
+          if (settlement.status === "acknowledged") {
+            // oxlint-disable-next-line react-doctor/tanstack-start-no-navigate-in-render -- This branch is reached only from the Join click Action, never during render.
+            await navigate({ to: "/match/$gameId", params: { gameId: game.id } });
+            return;
+          }
+          if (settlement.status !== "rejected") {
+            throw new Error(terminalCommandMessage(settlement));
+          }
+        }
+
+        setFeedback("Opening a new match queue...");
+        await createAndOpenGame();
+      } catch (error) {
+        setFeedback(error instanceof Error ? error.message : "Unable to enter matchmaking.");
       }
     });
   };
@@ -112,9 +206,9 @@ function Home() {
           description: "A Social performance battle where you roast and vote",
           primaryAction: {
             kind: "button",
-            label: isPending ? "CREATING..." : "JOIN THE FIGHT",
+            label: isPending ? "MATCHING..." : "JOIN THE FIGHT",
             variant: "primary",
-            onClick: createGame,
+            onClick: joinFight,
             disabled: isPending,
             busy: isPending,
           },
@@ -129,8 +223,8 @@ function Home() {
         }}
         games={{
           id: "games",
-          label: "Active games available to join",
-          slots: openGameSlots(games.slice(0, GAME_SLOT_COUNT)),
+          label: "Eight game slots available for matchmaking",
+          slots: openGameSlots(joinableGames.slice(0, GAME_SLOT_COUNT), createGame, isPending),
         }}
       />
       <div hidden>

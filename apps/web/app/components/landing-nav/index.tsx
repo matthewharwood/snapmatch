@@ -24,7 +24,7 @@ export const Logo = defineComponent(LogoPropsSchema, (props) => (
     className="inline-flex min-w-0 items-center gap-3 focus-visible:outline-3 focus-visible:outline-offset-4 focus-visible:outline-black"
     href={props.href}
   >
-    <span aria-hidden="true" className="size-12 shrink-0 rounded-full bg-black xl:size-[4.25rem]" />
+    <span aria-hidden="true" className="size-11 shrink-0 rounded-full bg-black xl:size-14" />
     <Typography as="span" variant="brand" className="truncate">
       {props.name}
     </Typography>
@@ -99,7 +99,7 @@ export const InviteCenter = defineComponent(InviteCenterPropsSchema, (props) => 
 });
 
 export const LandingNav = defineComponent(LandingNavPropsSchema, (props) => (
-  <header className="grid min-h-24 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 py-3 pr-5 pl-3 xl:min-h-[7.25rem] xl:grid-cols-[minmax(0,1fr)_minmax(18rem,2fr)_minmax(0,1fr)] xl:gap-y-0">
+  <header className="grid min-h-20 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 py-2 pr-5 pl-3 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,2fr)_minmax(0,1fr)] xl:gap-y-0">
     <div className="min-w-0 xl:justify-self-start">
       <Logo {...props.logo} />
     </div>

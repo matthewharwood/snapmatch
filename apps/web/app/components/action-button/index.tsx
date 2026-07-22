@@ -13,7 +13,7 @@ const variantClasses = {
 export const ActionButton = defineComponent(ActionButtonPropsSchema, (props) =>
   props.kind === "link" ? (
     <a
-      className={`inline-flex min-h-16 w-full items-center justify-center transition-colors focus-visible:outline-3 focus-visible:outline-offset-4 focus-visible:outline-black sm:min-h-[5.625rem] sm:w-auto xl:min-h-[7.25rem] ${variantClasses[props.variant]}`}
+      className={`inline-flex min-h-16 w-full items-center justify-center transition-colors focus-visible:outline-3 focus-visible:outline-offset-4 focus-visible:outline-black sm:min-h-20 sm:w-auto ${variantClasses[props.variant]}`}
       href={props.href}
     >
       <Typography as="span" variant="button">
@@ -23,7 +23,7 @@ export const ActionButton = defineComponent(ActionButtonPropsSchema, (props) =>
   ) : (
     <button
       aria-busy={props.busy}
-      className={`inline-flex min-h-16 w-full items-center justify-center transition-colors focus-visible:outline-3 focus-visible:outline-offset-4 focus-visible:outline-black disabled:cursor-wait disabled:opacity-50 sm:min-h-[5.625rem] sm:w-auto xl:min-h-[7.25rem] ${variantClasses[props.variant]}`}
+      className={`inline-flex min-h-16 w-full items-center justify-center transition-colors focus-visible:outline-3 focus-visible:outline-offset-4 focus-visible:outline-black disabled:cursor-wait disabled:opacity-50 sm:min-h-20 sm:w-auto ${variantClasses[props.variant]}`}
       disabled={props.disabled}
       onClick={props.onClick}
       type="button"

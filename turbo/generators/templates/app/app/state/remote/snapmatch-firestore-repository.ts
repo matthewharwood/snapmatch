@@ -70,6 +70,29 @@ type TombstoneEntityType = "session-binding" | "player-session" | "game" | "part
 export const COORDINATOR_COMMAND_PAGE_SIZE = 50;
 export const PENDING_GAME_PAGE_SIZE = 8;
 
+/**
+ * Owns a listener that must not exist until its prerequisite document has
+ * been confirmed by the server. Starting and stopping are both idempotent,
+ * and stopping before start permanently prevents a late subscription.
+ */
+export function createDeferredListener(subscribe: () => Unsubscribe) {
+  let active = true;
+  let unsubscribe: Unsubscribe | null = null;
+
+  return {
+    start() {
+      if (!active || unsubscribe !== null) return;
+      unsubscribe = subscribe();
+    },
+    stop() {
+      if (!active) return;
+      active = false;
+      unsubscribe?.();
+      unsubscribe = null;
+    },
+  };
+}
+
 export type CoordinatorCommandPageEntry<Cursor> = {
   cursor: Cursor;
   documentId: string;
@@ -474,6 +497,7 @@ export function subscribeNamespaceRepository(
   const listeners = new Set<Unsubscribe>();
   let active = true;
   let serial = Promise.resolve();
+  let bindingListener: ReturnType<typeof createDeferredListener> | null = null;
 
   const reportError = (error: unknown) => {
     options.onError(error instanceof Error ? error : new Error(String(error)));
@@ -601,6 +625,7 @@ export function subscribeNamespaceRepository(
     const player = PlayerSessionSchema.parse(event.value);
     enqueue(async () => {
       await applyBatch([toReplicaUpsert(namespace, event.path, "player-session", player)], null);
+      bindingListener?.start();
       await options.onPlayerSessionConfirmed?.(player);
     });
   };
@@ -617,7 +642,7 @@ export function subscribeNamespaceRepository(
       onConfirmed: (event) => handleEvent(event, "world"),
     }),
   );
-  listeners.add(
+  bindingListener = createDeferredListener(() =>
     subscribeConfirmedDocument(
       doc(options.firestore, sessionBindingPath(namespace.worldId, namespace.playerSessionId)),
       SessionBindingSchema,
@@ -683,6 +708,7 @@ export function subscribeNamespaceRepository(
   return {
     async stop() {
       active = false;
+      bindingListener?.stop();
       stopListeners(listeners);
       listeners.clear();
       await serial;

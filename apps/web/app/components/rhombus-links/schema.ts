@@ -1,3 +1,4 @@
+import type { MouseEventHandler } from "react";
 import * as z from "zod";
 
 const RhombusSlotBaseShape = {
@@ -9,6 +10,16 @@ export const RhombusLinkPropsSchema = z.strictObject({
   ...RhombusSlotBaseShape,
   kind: z.literal("link"),
   href: z.string().min(1),
+  disabled: z.boolean().optional(),
+  busy: z.boolean().optional(),
+});
+
+export const RhombusButtonPropsSchema = z.strictObject({
+  ...RhombusSlotBaseShape,
+  kind: z.literal("button"),
+  onClick: z.custom<MouseEventHandler<HTMLButtonElement>>(),
+  disabled: z.boolean().optional(),
+  busy: z.boolean().optional(),
 });
 
 export const RhombusPlaceholderPropsSchema = z.strictObject({
@@ -19,6 +30,7 @@ export const RhombusPlaceholderPropsSchema = z.strictObject({
 
 export const RhombusSlotPropsSchema = z.discriminatedUnion("kind", [
   RhombusLinkPropsSchema,
+  RhombusButtonPropsSchema,
   RhombusPlaceholderPropsSchema,
 ]);
 export type RhombusSlotProps = z.infer<typeof RhombusSlotPropsSchema>;

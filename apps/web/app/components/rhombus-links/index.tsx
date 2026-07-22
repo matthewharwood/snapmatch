@@ -5,32 +5,59 @@ import { RhombusLinksPropsSchema, RhombusSlotPropsSchema } from "./schema";
 const slotClasses =
   "block aspect-[3/5] w-full skew-y-[14deg] border-[3px] border-black bg-white focus-visible:outline-3 focus-visible:outline-offset-4 focus-visible:outline-black";
 
-export const RhombusSlot = defineComponent(RhombusSlotPropsSchema, (props) =>
-  props.kind === "link" ? (
-    <a
-      aria-label={props.accessibleLabel}
-      className={`${slotClasses} transition-colors hover:bg-black focus-visible:bg-black`}
-      href={props.href}
-    >
-      <span className="sr-only">{props.accessibleLabel}</span>
-    </a>
-  ) : (
+const interactiveSlotClasses = `${slotClasses} cursor-pointer transition-colors hover:bg-black focus-visible:bg-black disabled:cursor-wait disabled:opacity-45`;
+
+export const RhombusSlot = defineComponent(RhombusSlotPropsSchema, (props) => {
+  if (props.kind === "link") {
+    if (props.disabled) {
+      return (
+        <span
+          aria-busy={props.busy}
+          aria-label={props.accessibleLabel}
+          className={`${slotClasses} cursor-wait opacity-45`}
+          role="img"
+        >
+          <span className="sr-only">{props.accessibleLabel}</span>
+        </span>
+      );
+    }
+    return (
+      <a aria-label={props.accessibleLabel} className={interactiveSlotClasses} href={props.href}>
+        <span className="sr-only">{props.accessibleLabel}</span>
+      </a>
+    );
+  }
+  if (props.kind === "button") {
+    return (
+      <button
+        aria-busy={props.busy}
+        aria-label={props.accessibleLabel}
+        className={interactiveSlotClasses}
+        disabled={props.disabled}
+        onClick={props.onClick}
+        type="button"
+      >
+        <span className="sr-only">{props.accessibleLabel}</span>
+      </button>
+    );
+  }
+  return (
     <span
       aria-label={props.accessibleLabel}
       className={slotClasses}
       data-state={props.state}
       role="img"
     />
-  ),
-);
+  );
+});
 
 export const RhombusLinks = defineComponent(RhombusLinksPropsSchema, (props) => (
   <section
     aria-label={props.label}
-    className="flex items-center justify-center px-[clamp(2.25rem,5vw,5rem)] py-[clamp(3rem,7svh,6rem)]"
+    className="flex min-h-0 items-center justify-center px-[clamp(1.5rem,4vw,4rem)] py-[clamp(1.25rem,3svh,3rem)]"
     id={props.id}
   >
-    <ul className="grid w-full max-w-[16rem] grid-cols-2 gap-x-[clamp(1rem,2vw,2rem)] gap-y-[clamp(1rem,2svh,2rem)] xl:max-w-[18rem]">
+    <ul className="grid w-full max-w-[10.5rem] grid-cols-2 gap-x-[clamp(0.75rem,1.4vw,1.25rem)] gap-y-[clamp(0.5rem,1svh,0.875rem)] 2xl:max-w-[11.5rem]">
       {props.slots.map((slot) => (
         <li key={slot.id}>
           <RhombusSlot {...slot} />

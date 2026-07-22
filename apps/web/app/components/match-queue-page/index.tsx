@@ -8,13 +8,13 @@ import { defineComponent } from "~/lib/define-component";
 import { MatchQueuePagePropsSchema } from "./schema";
 
 export const MatchQueuePage = defineComponent(MatchQueuePagePropsSchema, (props) => (
-  <div className="flex min-h-svh flex-col bg-white font-display text-black">
+  <div className="flex min-h-svh flex-col bg-white font-display text-black lg:h-svh lg:overflow-hidden">
     <LandingNav {...props.navigation} />
-    <main className="mx-2 mb-2 flex flex-1 flex-col border-[3px] border-black sm:mx-3 sm:mb-3">
-      <div className="grid flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(19rem,31vw)]">
+    <main className="mx-2 mb-2 flex min-h-0 flex-1 flex-col border-[3px] border-black sm:mx-3 sm:mb-3 lg:overflow-hidden">
+      <div className="grid min-h-0 flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,27vw)]">
         <section
           aria-labelledby="match-queue-title"
-          className="flex flex-col justify-start px-[clamp(1.25rem,2vw,2.375rem)] pt-[clamp(4rem,12svh,9rem)] pb-[clamp(3rem,8svh,7rem)]"
+          className="flex min-h-0 flex-col justify-center px-[clamp(1.25rem,2vw,2.375rem)] py-[clamp(2rem,5svh,4.5rem)]"
         >
           <Typography as="h1" id="match-queue-title" variant="display">
             {props.titleLines.map((line) => (
@@ -23,10 +23,10 @@ export const MatchQueuePage = defineComponent(MatchQueuePagePropsSchema, (props)
               </span>
             ))}
           </Typography>
-          <Typography as="p" variant="body" className="mt-5 max-w-4xl sm:mt-7">
+          <Typography as="p" variant="body" className="mt-4 max-w-4xl sm:mt-5">
             {props.description}
           </Typography>
-          <div className="mt-9 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:gap-8 xl:mt-8 xl:gap-10">
+          <div className="mt-6 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:gap-6 xl:mt-7 xl:gap-8">
             <QueueStatus {...props.status} />
             <ActionButton {...props.leaveAction} />
           </div>

@@ -3,6 +3,7 @@ import {
   buildReplicaNamespaceKey,
   CURRENT_SCHEMA_VERSION,
   GameIdSchema,
+  PlayerSessionIdSchema,
   ReplicaNamespaceSchema,
   ResolvedTimestampSchema,
 } from "@snapmatch/schemas";
@@ -10,7 +11,8 @@ import {
 import { DurableNamespaceStateSchema } from "../storage-schema";
 
 const AUTH_UID = "anonymous-auth-uid-000001";
-const SESSION_ID = "11111111-1111-4111-8111-111111111111";
+const SESSION_ID = PlayerSessionIdSchema.parse("11111111-1111-4111-8111-111111111111");
+const OTHER_SESSION_ID = PlayerSessionIdSchema.parse("22222222-2222-4222-8222-222222222222");
 const COMMAND_ID = "70000000-0000-4000-8000-000000000001";
 const GAME_ID = GameIdSchema.parse("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
 
@@ -62,6 +64,8 @@ let repositoryStops = 0;
 let authUnsubscribes = 0;
 let replicaUnsubscribes = 0;
 
+const actualFirestoreRepository = await import("./snapmatch-firestore-repository");
+
 mock.module("../persist", () => ({
   claimOutboxEntry: async () => null,
   deadLetterOutboxEntry: async () => undefined,
@@ -89,6 +93,7 @@ mock.module("./firebase-client", () => ({
 }));
 
 mock.module("./snapmatch-firestore-repository", () => ({
+  ...actualFirestoreRepository,
   subscribeNamespaceRepository: (options: { onState: (state: TestState) => void }) => {
     repositoryOnState = options.onState;
     return {
@@ -101,9 +106,12 @@ mock.module("./snapmatch-firestore-repository", () => ({
   },
 }));
 
-const { confirmedGameEvidence, createRemoteSyncCoordinator, isTerminalOutboxBlock } = await import(
-  "./snapmatch-sync-coordinator"
-);
+const {
+  confirmedGameEvidence,
+  createRemoteSyncCoordinator,
+  isTerminalOutboxBlock,
+  shouldProcessCoordinatorCommand,
+} = await import("./snapmatch-sync-coordinator");
 
 async function settleAsyncTeardown(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0));
@@ -111,6 +119,39 @@ async function settleAsyncTeardown(): Promise<void> {
 }
 
 describe("Snapmatch remote sync coordinator wiring", () => {
+  test("keeps immutable bootstrap commands out of the coordinator replay feed", () => {
+    expect(
+      shouldProcessCoordinatorCommand(
+        { actorSessionId: SESSION_ID, kind: "create-game" },
+        SESSION_ID,
+      ),
+    ).toBe(false);
+    expect(
+      shouldProcessCoordinatorCommand(
+        { actorSessionId: SESSION_ID, kind: "create-session" },
+        SESSION_ID,
+      ),
+    ).toBe(false);
+    expect(
+      shouldProcessCoordinatorCommand(
+        { actorSessionId: SESSION_ID, kind: "set-ready" },
+        SESSION_ID,
+      ),
+    ).toBe(true);
+    expect(
+      shouldProcessCoordinatorCommand(
+        { actorSessionId: OTHER_SESSION_ID, kind: "join-as-performer" },
+        SESSION_ID,
+      ),
+    ).toBe(true);
+    expect(
+      shouldProcessCoordinatorCommand(
+        { actorSessionId: OTHER_SESSION_ID, kind: "set-ready" },
+        SESSION_ID,
+      ),
+    ).toBe(false);
+  });
+
   test("waits through common-document sync until Game evidence is confirmed", () => {
     const commonDocumentsBeforeGame = DurableNamespaceStateSchema.parse({
       namespaceKey: gameNamespace.namespaceKey,

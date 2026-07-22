@@ -122,11 +122,14 @@ Authoritative state: PlayerSession/lobby in World main.
 Role behavior:
 
 - Lobby players have no Game role.
-- Join the Fight is the dominant create-game action. It generates a UUID Game through the durable
-  command boundary and may navigate immediately to a prospective match-queue shell. That route is
-  not evidence of accepted membership.
-- The eight portrait rhombuses are a two-column by four-row active-Game list. An occupied slot is a
-  Game-specific join link; an empty slot remains a blank wireframe placeholder.
+- Join the Fight is the dominant matchmaking action. It round-robins across the current pending,
+  non-full Games through exact discovery and revision-bound join commands. If no candidate accepts,
+  it creates a UUID Game through the same durable command boundary. Navigation to the prospective
+  match-queue shell is not evidence of accepted membership.
+- The eight portrait rhombuses are a two-column by four-row virtual matchmaking scaffold. A pending
+  Game occupies a Game-specific join slot; selecting an empty slot creates and enters a new Game.
+  The client never fabricates empty Firestore Game documents because every authoritative Game needs
+  a real creator and expires from pending after 60 seconds.
 - Create Room remains a secondary visual affordance until a distinct product command is specified;
   it must not bypass the same create-game command boundary.
 - A session with currentGameId never sees an active Create or Join action while reconciliation is
@@ -134,7 +137,8 @@ Role behavior:
 
 Edge annotations:
 
-- Empty: keep all eight blank rhombus wireframes and expose “No open Games” to assistive technology.
+- Empty: keep all eight actionable rhombus slots and label each empty slot as an action that opens a
+  new Game.
 - Reconnecting: preserve the last valid list as visually stale and disable mutation until the
   session binding is current.
 - Full Game: keep its slot inert and expose “Full · 8/8.”
@@ -143,17 +147,18 @@ Edge annotations:
 
 Accessibility and assets:
 
-- Active-game rhombuses are a semantic list with one descriptive action per occupied slot; blank
-  visual placeholders are not unlabeled focus targets.
+- Game rhombuses are a semantic list with one descriptive action per slot. Pending Games identify
+  the addressed Game; empty slots explain that they open a new Game.
 - Short UUID labels expose the full UUID through accessible text and Copy action confirmation.
 - Sync is icon plus text, never color alone.
 - PP Mori provides the display/body hierarchy with the reviewed regular and semibold weights.
   Lucide supplies interface symbols such as the player edit affordance; the blank rhombuses stay
   CSS wireframes until original Game graphics are approved.
 
-Primary actions: Join the Fight creates a Game; an occupied rhombus requests join for its Game. The
-route may move to the frame-3 queue shell after durable intent creation, but only confirmed
-membership may publish a Game role or authoritative roster.
+Primary actions: Join the Fight round-robins across joinable pending Games and creates a Game only
+after those candidates are exhausted; an occupied rhombus requests join for its Game; an empty
+rhombus creates a Game. The route may move to the frame-3 queue shell after durable intent creation,
+but only confirmed membership may publish a Game role or authoritative roster.
 
 The implementation sends these intents through a projection-free prospective Game lane. A queue
 route may render while it sends, but Jotai keeps the confirmed lobby projection until the
@@ -694,7 +699,7 @@ without adding intermediate product states.
 
 | Edge state | Frames | Required presentation |
 | --- | --- | --- |
-| Empty | 1, 2 | Automatic-session shell with retry; eight blank lobby rhombuses with Join the Fight |
+| Empty | 1, 2 | Automatic-session shell with retry; eight actionable matchmaking rhombuses |
 | Loading/saving | 1, 3, 10 | Session creation, Start intent, ballot saving with action-specific labels |
 | Reconnecting/offline | All | Last valid content marked stale, durable pending count, Retry/Abandon where valid |
 | Expired | 1, 2, 3, 12 | New-session explanation, expired Game removed, stale route redirected |
@@ -793,7 +798,7 @@ Official research links:
 | Prompt card | HTML text container | Contains the exact seed prompt; never rasterized |
 | Status/sync/media icons | Lucide Copy, Hourglass, and edit symbols plus text | Icons supplement labels, retain the upstream license, and never replace accessible names |
 | Slider | Native semantic range plus original styling | No borrowed competitive meter styling |
-| Typography | PP Mori with the reviewed regular/semibold hierarchy | Verify the project font license/provenance; do not imitate Overwatch typography |
+| Typography | PP Mori Regular/Semibold WOFF2 derived from the owner's local font files for the app bundle | Verify the project web/app redistribution license before a public release; do not imitate Overwatch typography |
 | Motion | Simple fade/scale notes | Original timing/easing; reduced-motion fade; no copied stingers |
 | Sound | None in low fidelity | A future original/licensed sound pass requires separate implementation and accessibility review |
 
