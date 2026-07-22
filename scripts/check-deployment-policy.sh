@@ -93,11 +93,14 @@ require_regex package.json \
   '"firebase:deploy:firestore"[[:space:]]*:[[:space:]]*"firebase deploy --only firestore --project snapmatch-b9c4d"' \
   "Firestore deployment must remain a separate owner-approved command"
 
-require_regex firebase.json \
-  '"anonymous"[[:space:]]*:[[:space:]]*true' \
-  "Firebase Auth must provision the anonymous provider required by browser sessions"
-if grep -E -q '"(emailPassword|googleSignIn)"' firebase.json; then
-  fail "Firebase Auth configuration may declare only the anonymous provider"
+if ! bun -e '
+  const config = await Bun.file("firebase.json").json();
+  const providers = config.auth?.providers;
+  if (!providers || providers.anonymous !== true || Object.keys(providers).length !== 1) {
+    process.exit(1);
+  }
+'; then
+  fail "Firebase Auth must declare only the anonymous provider under auth.providers"
 fi
 require_regex firebase.json \
   '"public"[[:space:]]*:[[:space:]]*"apps/web/dist/client"' \

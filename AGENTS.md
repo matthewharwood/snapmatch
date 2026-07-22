@@ -149,10 +149,11 @@ default Hosting deploy.
   naming the failed provider. A green or skipped Pages run never proves Firebase Hosting is live.
 - Keep Firebase Web config in validated public `VITE_*` values. Never expose Admin/service-account
   credentials, private keys, `FIREBASE_TOKEN`, or server secrets to the browser.
-- Keep the anonymous Auth provider, Hosting, Firestore Rules, and indexes authoritative in
-  `firebase.json`, `.firebaserc`, `firestore.rules`, and `firestore.indexes.json`. Deploy Auth,
-  Hosting, and Firestore through their separate commands. Rules are deny-by-default; do not weaken
-  them to make a client check pass.
+- Keep the anonymous Auth enablement declaration, Hosting, Firestore Rules, and indexes
+  repository-owned in `firebase.json`, `.firebaserc`, `firestore.rules`, and
+  `firestore.indexes.json`. The Auth target is enable-only and does not reconcile remote provider
+  drift. Deploy Auth, Hosting, and Firestore through their separate commands. Rules are
+  deny-by-default; do not weaken them to make a client check pass.
 - The MVP has one World (`main`), browser-session anonymous Auth, one PlayerSession per tab, eight
   total room seats (exactly two performers and up to six audience members), and no durable account
   or match history. On first arrival, including an invite deep link, the browser creates a UUID
