@@ -155,11 +155,12 @@ default Hosting deploy.
   drift. Deploy Auth, Hosting, and Firestore through their separate commands. Rules are
   deny-by-default; do not weaken them to make a client check pass.
 - The MVP has one World (`main`), browser-session anonymous Auth, one PlayerSession per tab, eight
-  total room seats (exactly two performers and up to six audience members), and no durable account
-  or match history. On first arrival, including an invite deep link, the browser creates a UUID
-  PlayerSession and derives a `PLAYER.#####` display label, caches the resumable same-tab identity,
-  and submits the session through the existing durable command boundary. There is no login or
-  naming form in this slice.
+  visible matchmaking queues, and eight seats per room (exactly two performers and up to six
+  audience members). The official client therefore exposes a 64-seat matchmaking surface and does
+  not create queue nine; this is not an adversarial global counter. On first arrival, including an
+  invite deep link, the browser creates a UUID PlayerSession and derives a `PLAYER.#####` display
+  label, caches the resumable same-tab identity, and submits the session through the existing durable
+  command boundary. There is no login or naming form in this slice.
 - A valid same-tab resume preserves its principal and PlayerSession. A duplicated claim rotates the
   newer tab to a fresh anonymous principal, PlayerSession, and claim; the older tab stays active.
 - Accepted abandon, binding expiry, or principal loss stages a durable retirement intent and

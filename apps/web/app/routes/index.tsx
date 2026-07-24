@@ -2,6 +2,8 @@ import {
   type Game,
   GameIdSchema,
   MAX_GAME_PARTICIPANTS,
+  MAX_MATCHMAKING_GAMES,
+  MAX_MATCHMAKING_SEATS,
   type OutboxEntry,
 } from "@snapmatch/schemas";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
@@ -20,7 +22,7 @@ import {
   currentPlayerSessionAtom,
   openPendingGamesAtom,
 } from "~/state/atoms";
-import { rotateMatchmakingCandidates } from "~/state/matchmaking";
+import { canCreateMatchmakingGame, rotateMatchmakingCandidates } from "~/state/matchmaking";
 import {
   discoverInvitedGame,
   ensureLobbyPlayerSession,
@@ -29,14 +31,12 @@ import {
 } from "~/state/remote/remote-sync-host";
 import { defaultPlayerDisplayName } from "~/state/remote/snapmatch-session-runtime";
 
-const GAME_SLOT_COUNT = 8;
-
 function openGameSlots(
   games: readonly Game[],
   createGame: () => void,
   disabled: boolean,
 ): RhombusSlotProps[] {
-  return Array.from({ length: GAME_SLOT_COUNT }, (_, index) => {
+  return Array.from({ length: MAX_MATCHMAKING_GAMES }, (_, index) => {
     const game = games[index];
     if (game === undefined) {
       return {
@@ -45,7 +45,8 @@ function openGameSlots(
         onClick: createGame,
         disabled,
         busy: disabled,
-        accessibleLabel: `Open and join game slot ${index + 1}`,
+        accessibleLabel: `Game slot ${index + 1}, 0 of ${MAX_GAME_PARTICIPANTS} players. Open and join`,
+        content: { title: `0 / ${MAX_GAME_PARTICIPANTS}`, detail: "OPEN" },
       };
     }
     if (game.participantCount >= MAX_GAME_PARTICIPANTS) {
@@ -53,7 +54,11 @@ function openGameSlots(
         id: game.id,
         kind: "placeholder",
         state: "occupied",
-        accessibleLabel: `Active game ${game.id} is full`,
+        accessibleLabel: `Active game ${game.id} is full with ${game.participantCount} of ${MAX_GAME_PARTICIPANTS} players`,
+        content: {
+          title: `${game.participantCount} / ${MAX_GAME_PARTICIPANTS}`,
+          detail: "FULL",
+        },
       };
     }
     return {
@@ -63,8 +68,12 @@ function openGameSlots(
       disabled,
       busy: disabled,
       accessibleLabel: disabled
-        ? `Active game ${game.id} is temporarily unavailable while matchmaking`
-        : `Join active game ${game.id}`,
+        ? `Active game ${game.id}, ${game.participantCount} of ${MAX_GAME_PARTICIPANTS} players, is temporarily unavailable while matchmaking`
+        : `Join active game ${game.id} with ${game.participantCount} of ${MAX_GAME_PARTICIPANTS} players`,
+      content: {
+        title: `${game.participantCount} / ${MAX_GAME_PARTICIPANTS}`,
+        detail: "JOIN",
+      },
     };
   });
 }
@@ -87,10 +96,7 @@ function Home() {
   const pointer = useAtomValue(activeSessionPointerAtom);
   const player = useAtomValue(currentPlayerSessionAtom);
   const games = useAtomValue(openPendingGamesAtom);
-  const joinableGames = games.filter(
-    (game) =>
-      game.participantCount < MAX_GAME_PARTICIPANTS && game.rightPerformerSessionId === null,
-  );
+  const visibleGames = games.slice(0, MAX_MATCHMAKING_GAMES);
   const [feedback, setFeedback] = useState<string>();
   const matchmakingRound = useRef(0);
   const [isPending, startTransition] = useTransition();
@@ -99,6 +105,11 @@ function Home() {
     (pointer === null ? "PLAYER.-----" : defaultPlayerDisplayName(pointer.playerSessionId));
 
   const createAndOpenGame = async () => {
+    if (!canCreateMatchmakingGame(appStore.get(openPendingGamesAtom).length)) {
+      throw new Error(
+        `All ${MAX_MATCHMAKING_GAMES} match queues are active. Join one of the ${MAX_MATCHMAKING_SEATS} available seats instead.`,
+      );
+    }
     const command = await submitGameCommandIntent({
       kind: "create-game",
       catalogVersion: appStore.get(activeWorldAtom)?.publishedCatalogVersion ?? 1,
@@ -137,10 +148,9 @@ function Home() {
           .filter(
             (game) =>
               game.participantCount < MAX_GAME_PARTICIPANTS &&
-              game.createdBySessionId !== confirmedPlayer.id &&
-              game.rightPerformerSessionId === null,
+              game.createdBySessionId !== confirmedPlayer.id,
           )
-          .slice(0, GAME_SLOT_COUNT);
+          .slice(0, MAX_MATCHMAKING_GAMES);
         const candidates = rotateMatchmakingCandidates(
           availableGames,
           confirmedPlayer.id,
@@ -155,10 +165,15 @@ function Home() {
             game?.status !== "pending" ||
             game.createdBySessionId === confirmedPlayer.id ||
             game.participantCount >= MAX_GAME_PARTICIPANTS ||
-            game.rightPerformerSessionId !== null ||
             game.pendingEndsAt.epochMilliseconds <= Date.now()
           ) {
             continue;
+          }
+          if (game.rightPerformerSessionId !== null) {
+            setFeedback("Opening an existing match queue...");
+            // The match route presents the explicit audience-consent action.
+            await navigate({ to: "/match/$gameId", params: { gameId: game.id } });
+            return;
           }
           const command = await submitGameCommandIntent({
             kind: "join-as-performer",
@@ -177,6 +192,12 @@ function Home() {
           }
         }
 
+        if (!canCreateMatchmakingGame(appStore.get(openPendingGamesAtom).length)) {
+          setFeedback(
+            `All ${MAX_MATCHMAKING_GAMES} match queues are active. Choose a queue with an open seat.`,
+          );
+          return;
+        }
         setFeedback("Opening a new match queue...");
         await createAndOpenGame();
       } catch (error) {
@@ -223,8 +244,8 @@ function Home() {
         }}
         games={{
           id: "games",
-          label: "Eight game slots available for matchmaking",
-          slots: openGameSlots(joinableGames.slice(0, GAME_SLOT_COUNT), createGame, isPending),
+          label: `Eight game queues with up to ${MAX_MATCHMAKING_SEATS} total seats`,
+          slots: openGameSlots(visibleGames, createGame, isPending),
         }}
       />
       <div hidden>

@@ -88,13 +88,14 @@ The generic Firebase and local-state convention is implemented, while production
 disabled. `connectionChecks/web` remains telemetry; it is never projected into game atoms. App Check
 and a trusted competitive reducer are not implied.
 
-The current room projection is bounded to eight seats: two performers and at most six audience.
-Open-game derivation excludes a pending Game at its authoritative `pendingEndsAt`, exactly 60
-seconds after accepted creation, regardless of eventual TTL deletion. First arrival derives a
-cached `PLAYER.#####` identity from the UUID PlayerSession through the session runtime. Active
-domain records carry non-null, pre-scheduled `purgeAt`; Jotai still derives activity exclusively
-from logical state/deadlines and accepts a terminal snapshot that resets cleanup eligibility to
-exactly one hour after the logical end.
+The current room projection is bounded to eight seats: two performers and at most six audience. The
+official lobby consumes at most eight open Game replicas and exposes a 64-seat matchmaking surface;
+that client/query bound is not a trusted global admission counter. Open-game derivation excludes a
+pending Game at its authoritative `pendingEndsAt`, exactly 60 seconds after accepted creation,
+regardless of eventual TTL deletion. First arrival derives a cached `PLAYER.#####` identity from the
+UUID PlayerSession through the session runtime. Active domain records carry non-null, pre-scheduled
+`purgeAt`; Jotai still derives activity exclusively from logical state/deadlines and accepts a
+terminal snapshot that resets cleanup eligibility to exactly one hour after the logical end.
 
 ### Durable-first command atom — optimistic projection, not transport
 

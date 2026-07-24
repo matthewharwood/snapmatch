@@ -123,13 +123,18 @@ Role behavior:
 
 - Lobby players have no Game role.
 - Join the Fight is the dominant matchmaking action. It round-robins across the current pending,
-  non-full Games through exact discovery and revision-bound join commands. If no candidate accepts,
-  it creates a UUID Game through the same durable command boundary. Navigation to the prospective
-  match-queue shell is not evidence of accepted membership.
+  non-full Games through exact discovery and revision-bound join commands. A Game whose two
+  performer slots are filled opens the existing explicit audience-consent flow instead of
+  disappearing or silently enrolling the player as audience. If no candidate accepts and fewer
+  than eight Game queues are visible, it creates a UUID Game through the same durable command
+  boundary. Navigation to the prospective match-queue shell is not evidence of accepted membership.
 - The eight portrait rhombuses are a two-column by four-row virtual matchmaking scaffold. A pending
   Game occupies a Game-specific join slot; selecting an empty slot creates and enters a new Game.
   The client never fabricates empty Firestore Game documents because every authoritative Game needs
-  a real creator and expires from pending after 60 seconds.
+  a real creator and expires from pending after 60 seconds. Every rhombus visibly reports occupancy
+  as `N/8`, including `0/8 · OPEN` and the inert `8/8 · FULL` state. The official client exposes
+  eight queues with eight seats each, a bounded 64-seat surface; this is not a trusted global
+  admission counter against racing or custom clients.
 - Create Room remains a secondary visual affordance until a distinct product command is specified;
   it must not bypass the same create-game command boundary.
 - A session with currentGameId never sees an active Create or Join action while reconciliation is
@@ -137,8 +142,8 @@ Role behavior:
 
 Edge annotations:
 
-- Empty: keep all eight actionable rhombus slots and label each empty slot as an action that opens a
-  new Game.
+- Empty: keep all eight actionable rhombus slots, visibly show `0/8 · OPEN`, and label each empty
+  slot as an action that opens a new Game.
 - Reconnecting: preserve the last valid list as visually stale and disable mutation until the
   session binding is current.
 - Full Game: keep its slot inert and expose “Full · 8/8.”
@@ -148,17 +153,19 @@ Edge annotations:
 Accessibility and assets:
 
 - Game rhombuses are a semantic list with one descriptive action per slot. Pending Games identify
-  the addressed Game; empty slots explain that they open a new Game.
+  the addressed Game and visible `N/8` occupancy; empty slots explain that they open a new Game.
 - Short UUID labels expose the full UUID through accessible text and Copy action confirmation.
 - Sync is icon plus text, never color alone.
 - PP Mori provides the display/body hierarchy with the reviewed regular and semibold weights.
-  Lucide supplies interface symbols such as the player edit affordance; the blank rhombuses stay
-  CSS wireframes until original Game graphics are approved.
+  Lucide supplies interface symbols such as the player edit affordance. Rhombuses remain original
+  CSS wireframes while their text layer communicates occupancy and actions.
 
-Primary actions: Join the Fight round-robins across joinable pending Games and creates a Game only
-after those candidates are exhausted; an occupied rhombus requests join for its Game; an empty
-rhombus creates a Game. The route may move to the frame-3 queue shell after durable intent creation,
-but only confirmed membership may publish a Game role or authoritative roster.
+Primary actions: Join the Fight round-robins across non-full pending Games and creates a Game only
+after those candidates are exhausted and fewer than eight queues exist; an occupied rhombus requests
+join for its Game; an empty rhombus creates a Game. At eight active queues, the client directs the
+player to an open seat instead of creating queue nine. The route may move to the frame-3 queue shell
+after durable intent creation, but only confirmed membership may publish a Game role or authoritative
+roster.
 
 The implementation sends these intents through a projection-free prospective Game lane. A queue
 route may render while it sends, but Jotai keeps the confirmed lobby projection until the
@@ -178,10 +185,10 @@ roster of at most 8 participants.
 ├────────────────────────────────────────────────────────────────────────┤
 │                                                                        │
 │  MATCH QUEUE                            ╱│╲  ╱│╲                 │
-│  Wait for the players to join           ╲│╱  ╲│╱                 │
-│  and the match starts                   ╱│╲  ╱│╲                 │
+│  Players can join while the host        ╲│╱  ╲│╱                 │
+│  gets the match ready                   ╱│╲  ╱│╲                 │
 │                                           ╲│╱  ╲│╱                 │
-│  [ ⌛ 60s — PENDING ]  Leave             ╱│╲  ╱│╲                 │
+│  [ ◷ 18s — WAITING ]  Leave             ╱│╲  ╱│╲                 │
 │                                           ╲│╱  ╲│╱                 │
 │                                           ╱│╲  ╱│╲  8 player slots │
 │                                           ╲│╱  ╲│╱                 │
@@ -208,8 +215,8 @@ Audience variant:
 Edge annotations:
 
 - Full: 8/8 and no Join.
-- At pendingEndsAt: display zero/pending-expired while the authoritative transition settles; do not
-  accept a new join or start based on a local timer alone.
+- At pendingEndsAt: keep the elapsed count-up value and display `CLOSED` while the authoritative
+  transition settles; do not accept a new join or start based on a local timer alone.
 - Creator Leave or expiry: “Game closed by coordinator”; everyone returns to frame 2.
 - Roster changed under Start: preserve pending and show “Roster changed; review before starting.”
 - Media denied by performer: identify the device and keep Start disabled.
@@ -220,10 +227,11 @@ Accessibility and assets:
 
 - The performer slots are labeled regions in DOM order Left then Right.
 - The two-column by four-row portrait rhombuses map to the eight admitted player slots. They remain
-  blank wireframes for now, but occupied/waiting state and player labels remain available to
-  assistive technology.
+  neutral wireframes, but each occupied slot visibly renders its immutable
+  `displayNameSnapshot` and role while each empty slot renders `OPEN · SEAT N`. The same state
+  remains available to assistive technology.
 - Start's disabled reason is associated with the button.
-- PP Mori supplies the reviewed type weights; Lucide supplies Copy and Hourglass. Slot graphics stay
+- PP Mori supplies the reviewed type weights; Lucide supplies Copy and Timer. Slot graphics stay
   neutral original wireframes because avatars are assigned at loading.
 
 The invite text is a real copy control and resolves to the exact Game URL. A direct visitor first

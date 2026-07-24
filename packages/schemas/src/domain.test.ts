@@ -6,6 +6,9 @@ import {
   DisplayNameSchema,
   GameSchema,
   LOADING_MEDIA_POLICY,
+  MAX_GAME_PARTICIPANTS,
+  MAX_MATCHMAKING_GAMES,
+  MAX_MATCHMAKING_SEATS,
   MatchReportSchema,
   MEDIA_POLICY_BY_PHASE,
   ParticipantSchema,
@@ -42,6 +45,13 @@ describe("catalog and World contracts", () => {
     expect(String(DEFAULT_WORLD.id)).toBe("main");
     expect(WorldSchema.safeParse({ ...DEFAULT_WORLD, id: "public" }).success).toBe(false);
     expect(WorldSchema.safeParse({ ...DEFAULT_WORLD, playerIds: [] }).success).toBe(false);
+  });
+
+  test("bounds the official matchmaking surface to eight rooms and sixty-four seats", () => {
+    expect(MAX_MATCHMAKING_GAMES).toBe(8);
+    expect(MAX_GAME_PARTICIPANTS).toBe(8);
+    expect(MAX_MATCHMAKING_SEATS).toBe(64);
+    expect(MAX_MATCHMAKING_SEATS).toBe(MAX_MATCHMAKING_GAMES * MAX_GAME_PARTICIPANTS);
   });
 });
 

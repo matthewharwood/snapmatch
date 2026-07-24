@@ -30,6 +30,8 @@ function hasExactPurgeDelay(
 
 export const MAX_GAME_PARTICIPANTS = 8;
 export const MAX_GAME_AUDIENCE = MAX_GAME_PARTICIPANTS - 2;
+export const MAX_MATCHMAKING_GAMES = 8;
+export const MAX_MATCHMAKING_SEATS = MAX_MATCHMAKING_GAMES * MAX_GAME_PARTICIPANTS;
 export const PENDING_GAME_DURATION_MS = 60_000;
 
 export const WorldStatusSchema = z.enum(["open", "paused", "draining"]);

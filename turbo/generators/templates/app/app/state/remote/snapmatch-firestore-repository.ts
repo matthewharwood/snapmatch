@@ -10,6 +10,7 @@ import {
   GameSchema,
   gamePath,
   MAX_GAME_PARTICIPANTS,
+  MAX_MATCHMAKING_GAMES,
   ParticipantSchema,
   type PlayerSession,
   PlayerSessionSchema,
@@ -68,7 +69,7 @@ type ReplicaEntityType = CommittedReplicaRecord["entityType"];
 type TombstoneEntityType = "session-binding" | "player-session" | "game" | "participant" | "vote";
 
 export const COORDINATOR_COMMAND_PAGE_SIZE = 50;
-export const PENDING_GAME_PAGE_SIZE = 8;
+export const PENDING_GAME_PAGE_SIZE = MAX_MATCHMAKING_GAMES;
 
 /**
  * Owns a listener that must not exist until its prerequisite document has

@@ -1,6 +1,7 @@
 import * as z from "zod";
 
 export const QueueStatusPropsSchema = z.strictObject({
-  secondsRemaining: z.int().min(0).max(60),
+  secondsElapsed: z.int().min(0),
+  state: z.enum(["waiting", "closed"]),
 });
 export type QueueStatusProps = z.infer<typeof QueueStatusPropsSchema>;
