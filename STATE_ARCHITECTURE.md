@@ -568,6 +568,15 @@ player on the last confirmed lobby projection. Queue controls wait for the exact
 receipt; a rejected performer race re-reads the addressed Game and exposes the explicit audience
 choice instead of leaving the route in a speculative joining state.
 
+The durable outbox admits only one queued or sending Game establishment per Auth/World/PlayerSession
+across prospective namespaces. The referenced same-Game performer offer plus audience-consent
+follow-up is the sole exception. Returning to a lobby pointer rescans every owned namespace so an
+older durable establishment cannot remain stranded after a confirmed-Game handoff. Route intent is
+also reconciled against confirmed membership: Home compensates a late post-navigation join with one
+exact `leave-game`, and a different match route leaves the current pending Game before joining its
+target. History navigation may enqueue that leave early, but Firestore-confirmed membership and the
+durable command/receipt path—not component lifetime—own correctness.
+
 Invite discovery is remote ingress, not optimistic establishment and not a route-owned Firestore
 read. The application facade asks the repository for the exact Game UUID; the repository decodes
 the Firestore document through `GameSchema`, commits the lobby replica and sync checkpoint in one

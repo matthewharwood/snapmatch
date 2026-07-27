@@ -141,6 +141,10 @@ payload, creation time, status, and retry metadata. The authoritative acknowledg
 decides whether to confirm, rebase, or reject the optimistic projection; IDB merely stores the facts.
 Create/join establishment commands use the same durable transaction, but their prospective Game
 namespace is sender-only and must not be published to Jotai before confirmed membership.
+That transaction also rejects a second queued/sending Game establishment owned by the same
+Auth/World/PlayerSession across namespaces; only a same-Game audience command that exactly
+references its performer offer may coexist. Returning to the lobby rescans all owned namespace
+outboxes so durable pre-handoff work cannot remain stranded.
 The room model is bounded to eight participants (two performers and at most six audience), and
 join/start admission cannot be accepted at or beyond the Game's authoritative 60-second
 `pendingEndsAt`; leave/abort cleanup remains valid afterward.

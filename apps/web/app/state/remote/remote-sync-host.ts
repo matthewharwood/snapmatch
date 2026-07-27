@@ -14,6 +14,7 @@ import { useEffect, useRef } from "react";
 
 import { firebaseEnv } from "~/env";
 import {
+  activeGameAtom,
   activeSessionPointerAtom,
   appStore,
   currentPlayerSessionAtom,
@@ -24,12 +25,17 @@ import {
   uiClockEpochMillisecondsAtom,
 } from "~/state/atoms";
 import type { HydratedState } from "~/state/hydration";
-import { setActiveSessionPointer } from "~/state/persist";
+import {
+  listOwnedReplicaNamespaces,
+  readNamespaceState,
+  setActiveSessionPointer,
+} from "~/state/persist";
 import {
   type BrowserSessionController,
   createBrowserSessionController,
 } from "./browser-session-controller";
 import { getFirestoreClient } from "./firebase-client";
+import { decideMembershipForDesiredGame } from "./membership-reconciliation";
 import {
   gameNamespaceForPointer,
   pointerForConfirmedPlayerSession,
@@ -58,6 +64,7 @@ import {
 
 const CLOCK_INTERVAL_MS = 250;
 const LOBBY_SESSION_CONFIRMATION_TIMEOUT_MS = 20_000;
+const MEMBERSHIP_RETRY_DELAY_MS = 100;
 
 let sessionCoordinator: RemoteSyncCoordinator | null = null;
 let gameCoordinator: RemoteSyncCoordinator | null = null;
@@ -69,6 +76,14 @@ let activeGameNamespaceKey: string | null = null;
 let transition = Promise.resolve();
 let requestedTransition = 0;
 let pointerTransition = Promise.resolve();
+let lobbyReconciliation: {
+  playerSessionId: string;
+  promise: Promise<PlayerSession>;
+} | null = null;
+let leaveEnqueue: {
+  gameId: string;
+  promise: Promise<Command | null>;
+} | null = null;
 
 function publishLifecycle(lifecycle: SyncLifecycle): void {
   appStore.set(syncLifecycleAtom, lifecycle);
@@ -332,10 +347,118 @@ function confirmedLobbyPlayer(playerSessionId: string): PlayerSession | null {
   return player;
 }
 
+function waitForMembershipRetry(): Promise<void> {
+  return new Promise((resolve) => {
+    globalThis.setTimeout(resolve, MEMBERSHIP_RETRY_DELAY_MS);
+  });
+}
+
+function pendingLeaveCommand(gameId: Game["id"]): Command | null {
+  const entry = appStore
+    .get(remoteProjectionAtom)
+    ?.outbox.find(
+      (candidate) =>
+        (candidate.status === "queued" ||
+          candidate.status === "sending" ||
+          candidate.status === "acknowledged") &&
+        candidate.command.kind === "leave-game" &&
+        candidate.command.gameId === gameId,
+    );
+  return entry?.command ?? null;
+}
+
+/**
+ * Queues at most one leave for the confirmed pending membership. This is safe
+ * to call from route blockers and pagehide; it never waits for network receipt.
+ */
+export function queueCurrentGameLeave(expectedGameId?: Game["id"]): Promise<Command | null> {
+  const decision = decideMembershipForDesiredGame(
+    appStore.get(activeSessionPointerAtom),
+    appStore.get(currentPlayerSessionAtom),
+    appStore.get(activeGameAtom),
+    null,
+  );
+  if (
+    decision.state !== "leave-game" ||
+    (expectedGameId !== undefined && decision.gameId !== expectedGameId)
+  ) {
+    return Promise.resolve(null);
+  }
+  const queued = pendingLeaveCommand(decision.gameId);
+  if (queued !== null) return Promise.resolve(queued);
+  if (leaveEnqueue !== null) return leaveEnqueue.promise;
+
+  const promise = submitGameCommandIntent({
+    kind: "leave-game",
+    gameId: decision.gameId,
+    expectedGameRevision: decision.expectedGameRevision,
+  });
+  leaveEnqueue = { gameId: decision.gameId, promise };
+  const clearEnqueue = () => {
+    if (leaveEnqueue?.promise === promise) leaveEnqueue = null;
+  };
+  void promise.then(clearEnqueue, clearEnqueue);
+  return promise;
+}
+
+async function waitForSettlementUntil(command: Command, deadline: number) {
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) throw new Error("Timed out while returning your player session to the lobby");
+  const abortController = new AbortController();
+  const timeout = globalThis.setTimeout(() => abortController.abort(), remaining);
+  try {
+    return await waitForGameCommandSettlement(command, abortController.signal);
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") {
+      throw new Error("Timed out while returning your player session to the lobby", {
+        cause: error,
+      });
+    }
+    throw error;
+  } finally {
+    globalThis.clearTimeout(timeout);
+  }
+}
+
+async function reconcileLobbyPlayerSession(playerSessionId: string): Promise<PlayerSession> {
+  const deadline = Date.now() + LOBBY_SESSION_CONFIRMATION_TIMEOUT_MS;
+  let acceptedLeaveGameId: Game["id"] | null = null;
+  while (Date.now() < deadline) {
+    const confirmed = confirmedLobbyPlayer(playerSessionId);
+    if (confirmed !== null) return confirmed;
+
+    const decision = decideMembershipForDesiredGame(
+      appStore.get(activeSessionPointerAtom),
+      appStore.get(currentPlayerSessionAtom),
+      appStore.get(activeGameAtom),
+      null,
+      acceptedLeaveGameId,
+    );
+    if (decision.state === "leave-game") {
+      // oxlint-disable-next-line react-doctor/async-await-in-loop -- Exact leave settlement must precede the next authoritative membership decision.
+      const command = await queueCurrentGameLeave(decision.gameId);
+      if (command !== null) {
+        const settlement = await waitForSettlementUntil(command, deadline);
+        if (settlement.status === "dead-letter") {
+          throw new Error(settlement.lastError ?? "The leave command could not be delivered");
+        }
+        if (settlement.status === "quarantined") {
+          throw new Error(settlement.lastError ?? "The leave command could not be verified");
+        }
+        acceptedLeaveGameId = settlement.status === "acknowledged" ? decision.gameId : null;
+      }
+    }
+    await waitForMembershipRetry();
+  }
+  throw new Error("Your player session could not return to the lobby. Check the connection.");
+}
+
 /**
  * Action handlers use this to bridge the short gap between the local UUID/name
  * claim becoming durable and the exact server-confirmed lobby PlayerSession
- * reaching IDB/Jotai. It never fabricates membership or bypasses the outbox.
+ * reaching IDB/Jotai. A confirmed pending-Game membership is first returned
+ * through one durable leave command, including late joins acknowledged after
+ * the route that requested them has already exited.
  */
 export async function ensureLobbyPlayerSession(): Promise<PlayerSession> {
   const session = await startBrowserSession();
@@ -343,29 +466,16 @@ export async function ensureLobbyPlayerSession(): Promise<PlayerSession> {
   const confirmed = confirmedLobbyPlayer(playerSessionId);
   if (confirmed !== null) return confirmed;
 
-  return new Promise<PlayerSession>((resolve, reject) => {
-    let settled = false;
-    let unsubscribe: () => void = () => undefined;
-    const timeout = globalThis.setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      unsubscribe();
-      reject(
-        new Error("Your player session could not be confirmed. Check the connection and retry."),
-      );
-    }, LOBBY_SESSION_CONFIRMATION_TIMEOUT_MS);
-    const check = () => {
-      if (settled) return;
-      const next = confirmedLobbyPlayer(playerSessionId);
-      if (next === null) return;
-      settled = true;
-      globalThis.clearTimeout(timeout);
-      unsubscribe();
-      resolve(next);
-    };
-    unsubscribe = appStore.sub(currentPlayerSessionAtom, check);
-    check();
-  });
+  if (lobbyReconciliation?.playerSessionId === playerSessionId) {
+    return lobbyReconciliation.promise;
+  }
+  const promise = reconcileLobbyPlayerSession(playerSessionId);
+  lobbyReconciliation = { playerSessionId, promise };
+  try {
+    return await promise;
+  } finally {
+    if (lobbyReconciliation?.promise === promise) lobbyReconciliation = null;
+  }
 }
 
 export async function abandonBrowserSession(reason?: "user-request" | "session-rotation") {
@@ -434,6 +544,28 @@ export function wakeRemoteSync(): void {
   gameCoordinator?.wake();
 }
 
+async function offerOwnedProspectiveGameNamespaces(
+  pointer: ActiveSessionPointer,
+  cancelled: () => boolean,
+): Promise<void> {
+  const namespaces = await listOwnedReplicaNamespaces({
+    authUid: pointer.authUid,
+    worldId: pointer.worldId,
+    playerSessionId: pointer.playerSessionId,
+  });
+  const states = await Promise.all(
+    namespaces.map((namespace) => readNamespaceState(namespace.namespaceKey)),
+  );
+  const candidates = selectProspectiveGameNamespaces(
+    pointer,
+    states.flatMap((state) => state.outbox),
+  );
+  for (const namespace of candidates) {
+    if (cancelled()) return;
+    await getProspectiveGameSyncLane().offer(namespace);
+  }
+}
+
 /**
  * Starts domain sync only after the root IDB Suspense boundary has resolved.
  * The UI clock is intentionally memory-only and pauses while the page is hidden.
@@ -443,7 +575,6 @@ export function usePostHydrationRuntime(hydratedState: HydratedState): void {
   const setActivePointer = useSetAtom(activeSessionPointerAtom);
   const setClock = useSetAtom(uiClockEpochMillisecondsAtom);
   const restoredPointer = useRef(false);
-  const offeredHydratedProspectiveNamespaces = useRef(new Set<string>());
 
   useEffect(() => {
     const controller = getBrowserSessionController();
@@ -493,21 +624,12 @@ export function usePostHydrationRuntime(hydratedState: HydratedState): void {
         ) {
           return;
         }
-        const candidates = selectProspectiveGameNamespaces(
-          activePointer,
-          hydratedState.outbox.values(),
-        );
-        for (const namespace of candidates) {
-          if (cancelled) return;
-          if (offeredHydratedProspectiveNamespaces.current.has(namespace.namespaceKey)) continue;
-          offeredHydratedProspectiveNamespaces.current.add(namespace.namespaceKey);
-          await getProspectiveGameSyncLane().offer(namespace);
-        }
+        await offerOwnedProspectiveGameNamespaces(activePointer, () => cancelled);
       })
       .catch(publishOffline);
     return () => {
       cancelled = true;
       void requestRemoteSync(null);
     };
-  }, [activePointer, hydratedState]);
+  }, [activePointer]);
 }

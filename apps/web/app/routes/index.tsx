@@ -8,7 +8,7 @@ import {
 } from "@snapmatch/schemas";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useAtomValue } from "jotai";
-import { useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 
 import { HealthCard } from "~/components/health-card";
 import { LandingPage } from "~/components/landing-page";
@@ -21,8 +21,10 @@ import {
   appStore,
   currentPlayerSessionAtom,
   openPendingGamesAtom,
+  uiClockEpochMillisecondsAtom,
 } from "~/state/atoms";
 import { canCreateMatchmakingGame, rotateMatchmakingCandidates } from "~/state/matchmaking";
+import { elapsedQueueSeconds } from "~/state/queue-time";
 import {
   discoverInvitedGame,
   ensureLobbyPlayerSession,
@@ -34,7 +36,9 @@ import { defaultPlayerDisplayName } from "~/state/remote/snapmatch-session-runti
 function openGameSlots(
   games: readonly Game[],
   createGame: () => void,
+  openGame: (gameId: Game["id"]) => void,
   disabled: boolean,
+  now: number | null,
 ): RhombusSlotProps[] {
   return Array.from({ length: MAX_MATCHMAKING_GAMES }, (_, index) => {
     const game = games[index];
@@ -49,30 +53,31 @@ function openGameSlots(
         content: { title: `0 / ${MAX_GAME_PARTICIPANTS}`, detail: "OPEN" },
       };
     }
+    const secondsElapsed = elapsedQueueSeconds(game.createdAt.epochMilliseconds, now);
     if (game.participantCount >= MAX_GAME_PARTICIPANTS) {
       return {
         id: game.id,
         kind: "placeholder",
         state: "occupied",
-        accessibleLabel: `Active game ${game.id} is full with ${game.participantCount} of ${MAX_GAME_PARTICIPANTS} players`,
+        accessibleLabel: `Active game ${game.id} is full with ${game.participantCount} of ${MAX_GAME_PARTICIPANTS} players after waiting ${secondsElapsed} seconds`,
         content: {
           title: `${game.participantCount} / ${MAX_GAME_PARTICIPANTS}`,
-          detail: "FULL",
+          detail: `FULL · ${secondsElapsed}s`,
         },
       };
     }
     return {
       id: game.id,
-      kind: "link",
-      href: `/match/${game.id}`,
+      kind: "button",
+      onClick: () => openGame(game.id),
       disabled,
       busy: disabled,
       accessibleLabel: disabled
-        ? `Active game ${game.id}, ${game.participantCount} of ${MAX_GAME_PARTICIPANTS} players, is temporarily unavailable while matchmaking`
-        : `Join active game ${game.id} with ${game.participantCount} of ${MAX_GAME_PARTICIPANTS} players`,
+        ? `Active game ${game.id}, ${game.participantCount} of ${MAX_GAME_PARTICIPANTS} players, waiting ${secondsElapsed} seconds, is temporarily unavailable`
+        : `Join active game ${game.id} with ${game.participantCount} of ${MAX_GAME_PARTICIPANTS} players, waiting ${secondsElapsed} seconds`,
       content: {
         title: `${game.participantCount} / ${MAX_GAME_PARTICIPANTS}`,
-        detail: "JOIN",
+        detail: `JOIN · ${secondsElapsed}s`,
       },
     };
   });
@@ -96,13 +101,44 @@ function Home() {
   const pointer = useAtomValue(activeSessionPointerAtom);
   const player = useAtomValue(currentPlayerSessionAtom);
   const games = useAtomValue(openPendingGamesAtom);
+  const now = useAtomValue(uiClockEpochMillisecondsAtom);
   const visibleGames = games.slice(0, MAX_MATCHMAKING_GAMES);
   const [feedback, setFeedback] = useState<string>();
   const matchmakingRound = useRef(0);
   const [isPending, startTransition] = useTransition();
+  const needsLobbyReconciliation =
+    pointer !== null &&
+    (pointer.gameId !== null ||
+      (player?.id === pointer.playerSessionId && player.state === "game"));
+  const interactionDisabled = isPending || needsLobbyReconciliation;
   const playerLabel =
     player?.displayName ??
     (pointer === null ? "PLAYER.-----" : defaultPlayerDisplayName(pointer.playerSessionId));
+  let primaryActionLabel = "JOIN THE FIGHT";
+  if (isPending) primaryActionLabel = "MATCHING...";
+  if (needsLobbyReconciliation) primaryActionLabel = "LEAVING...";
+
+  // A join acknowledged after History Back is compensated by the same exact
+  // leave flow as the explicit Leave action.
+  useEffect(() => {
+    if (!needsLobbyReconciliation) return;
+    let cancelled = false;
+    let retryTimer: number | undefined;
+    const reconcileMembership = async () => {
+      try {
+        await ensureLobbyPlayerSession();
+      } catch (error) {
+        if (cancelled) return;
+        setFeedback(error instanceof Error ? error.message : "Unable to leave the previous match.");
+        retryTimer = window.setTimeout(reconcileMembership, 1_000);
+      }
+    };
+    void reconcileMembership();
+    return () => {
+      cancelled = true;
+      if (retryTimer !== undefined) window.clearTimeout(retryTimer);
+    };
+  }, [needsLobbyReconciliation]);
 
   const createAndOpenGame = async () => {
     if (!canCreateMatchmakingGame(appStore.get(openPendingGamesAtom).length)) {
@@ -134,6 +170,20 @@ function Home() {
         await createAndOpenGame();
       } catch (error) {
         setFeedback(error instanceof Error ? error.message : "Unable to create the match.");
+      }
+    });
+  };
+
+  const openGame = (gameId: Game["id"]) => {
+    setFeedback("Preparing your player session...");
+    startTransition(async () => {
+      try {
+        await ensureLobbyPlayerSession();
+        setFeedback(undefined);
+        // oxlint-disable-next-line react-doctor/tanstack-start-no-navigate-in-render -- This helper runs only from a room-card click Transition Action, never during render.
+        await navigate({ to: "/match/$gameId", params: { gameId } });
+      } catch (error) {
+        setFeedback(error instanceof Error ? error.message : "Unable to open this match.");
       }
     });
   };
@@ -172,6 +222,7 @@ function Home() {
           if (game.rightPerformerSessionId !== null) {
             setFeedback("Opening an existing match queue...");
             // The match route presents the explicit audience-consent action.
+            // oxlint-disable-next-line react-doctor/tanstack-start-no-navigate-in-render -- This branch is reached only from the Join click Action, never during render.
             await navigate({ to: "/match/$gameId", params: { gameId: game.id } });
             return;
           }
@@ -227,25 +278,25 @@ function Home() {
           description: "A Social performance battle where you roast and vote",
           primaryAction: {
             kind: "button",
-            label: isPending ? "MATCHING..." : "JOIN THE FIGHT",
+            label: primaryActionLabel,
             variant: "primary",
             onClick: joinFight,
-            disabled: isPending,
-            busy: isPending,
+            disabled: interactionDisabled,
+            busy: interactionDisabled,
           },
           secondaryAction: {
             kind: "button",
             label: "Create Room",
             variant: "secondary",
             onClick: createGame,
-            disabled: isPending,
+            disabled: interactionDisabled,
           },
-          feedback,
+          feedback: needsLobbyReconciliation ? "Leaving your previous match..." : feedback,
         }}
         games={{
           id: "games",
           label: `Eight game queues with up to ${MAX_MATCHMAKING_SEATS} total seats`,
-          slots: openGameSlots(visibleGames, createGame, isPending),
+          slots: openGameSlots(visibleGames, createGame, openGame, interactionDisabled, now),
         }}
       />
       <div hidden>

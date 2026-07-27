@@ -29,6 +29,7 @@ import {
   classifyOutboxSendability,
   collectOwnedReplicaNamespaces,
   commandsExactlyMatch,
+  conflictsWithPendingGameEstablishment,
   type DurableNamespaceState,
   DurableNamespaceStateSchema,
   type InvalidatedState,
@@ -236,6 +237,15 @@ export async function persistOptimisticCommand(rawInput: unknown): Promise<void>
           "A command ID cannot overwrite a different or already-delivering outbox entry",
         );
       }
+    }
+    const existingEntries = await transaction.objectStore("outbox").getAll();
+    if (conflictsWithPendingGameEstablishment(input.entry, existingEntries)) {
+      await transaction.done;
+      throw storageError(
+        "validation",
+        "persist optimistic command",
+        "Another Game join or creation is already being settled for this player session",
+      );
     }
     await Promise.all([
       transaction.objectStore("outbox").put(input.entry, key),
