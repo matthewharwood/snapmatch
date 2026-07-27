@@ -21,7 +21,7 @@ GitHub Pages compatibility is an optional layer on the same artifact.
 - The `BASE_PATH` env contract — Firebase Hosting builds at `/`; only an optional Pages mirror uses a
   repository subpath.
 - Root `firebase.json` Hosting configuration, including `public: apps/<app>/dist/client` and the SPA
-  rewrite to `/index.html`.
+  rewrite to `/index.html`, extensionless-route cache prevention, and immutable hashed assets.
 - Optional post-build Pages compatibility files: `404.html` and `.nojekyll`. Firebase Hosting does
   not depend on either file.
 - Deployment-status classification across PR CI, the optional Pages mirror, and Firebase Hosting.
@@ -48,6 +48,10 @@ GitHub Pages compatibility is an optional layer on the same artifact.
 - **Firebase Hosting is canonical and builds with `BASE_PATH=/`.** Hosting serves from a dedicated
   domain root and its SPA rewrite handles deep links. Never build the canonical artifact with a
   repository-name base path.
+- Firebase matches custom headers against the original request path before applying rewrites.
+  Apply `Cache-Control: no-cache, no-store` to `**` first, then override `**/assets/**` with
+  `public,max-age=31536000,immutable`. This keeps `/` and extensionless SPA deep links fresh while
+  retaining safe long-lived caching for content-hashed assets.
 - An optional GitHub Pages mirror may drive `BASE_PATH` from
   `actions/configure-pages@v5`'s `base_path` output. That Pages value must never leak into the
   Firebase Hosting build.
@@ -105,9 +109,10 @@ successful Firebase Hosting CLI output, and a live canonical-site smoke. Missing
    release only when the command exits zero and Firebase reports the Hosting version released.
    Never substitute or couple the Auth or Firestore deploy commands.
 5. Load the canonical `https://snapmatch-b9c4d.web.app/` URL in a real browser and verify HTTP 200,
-   the Snapmatch title, the `connectionChecks/web` connectivity marker, and no page errors. When
-   production domain sync is enabled, also require the generated `PLAYER.#####` alias and a bounded
-   Join the Fight transition to its Game queue.
+   `Cache-Control: no-cache, no-store` on the shell response, the Snapmatch title, the
+   `connectionChecks/web` connectivity marker, and no page errors. When production domain sync is
+   enabled, also require the generated `PLAYER.#####` alias and a bounded Join the Fight transition
+   to its Game queue.
 6. Report the full SHA, PR/check links, Firebase Hosting URL, and each proof separately. An optional
    Pages result—green, red, or skipped—is never canonical Hosting evidence.
 
@@ -159,14 +164,32 @@ load-bearing for the canonical target.
   "hosting": {
     "public": "apps/web/dist/client",
     "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
-    "rewrites": [{ "source": "**", "destination": "/index.html" }]
+    "rewrites": [{ "source": "**", "destination": "/index.html" }],
+    "headers": [
+      {
+        "source": "**",
+        "headers": [
+          { "key": "Cache-Control", "value": "no-cache, no-store" },
+          { "key": "X-Content-Type-Options", "value": "nosniff" },
+          { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" }
+        ]
+      },
+      {
+        "source": "**/assets/**",
+        "headers": [
+          { "key": "Cache-Control", "value": "public,max-age=31536000,immutable" }
+        ]
+      }
+    ]
   }
 }
 ```
 Use the selected app in place of `web`. The rewrite serves the SPA shell for a direct navigation;
-static asset files still win before the rewrite. Keep Firestore rules/index config in the same root
-Firebase configuration when Firestore is enabled. Keep the browser-session anonymous Auth provider
-in that root configuration too, but deploy it separately with `bun run firebase:deploy:auth`.
+static asset files still win before the rewrite. Header rules match the original URL in declaration
+order, so the broad shell rule must precede the hashed-asset override. Keep Firestore rules/index
+config in the same root Firebase configuration when Firestore is enabled. Keep the browser-session
+anonymous Auth provider in that root configuration too, but deploy it separately with
+`bun run firebase:deploy:auth`.
 
 ### Canonical Firebase Hosting build and deploy
 
@@ -221,6 +244,8 @@ infrastructure and does not require application code changes.
   uses `BASE_PATH=/`; a Pages-only build may receive a dynamic subpath.
 - **Don't rely on `404.html` as Firebase's SPA fallback** — configure the Hosting rewrite to
   `/index.html`. Keep `404.html` only for the optional Pages mirror.
+- **Don't target no-cache only at `**/*.html`.** Firebase matches headers before rewrites, so `/` and
+  `/match/<id>` would keep the default one-hour cache and can serve an obsolete application shell.
 - **Don't introduce `serverHandlers`, `routeRules.cache`, `routeRules.swr`, `routeRules.proxy`, or
   `useStorage`** — Firebase Hosting serves static files; these need a deliberately authorized server
   runtime.
