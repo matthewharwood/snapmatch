@@ -112,6 +112,53 @@ require_regex firebase.json \
   '"destination"[[:space:]]*:[[:space:]]*"/index.html"' \
   "Firebase Hosting must retain the SPA rewrite"
 
+if ! bun -e '
+  const config = await Bun.file("firebase.json").json();
+  const rules = config.hosting?.headers;
+  if (!Array.isArray(rules)) process.exit(1);
+
+  const headerMap = (rule) =>
+    new Map((rule.headers ?? []).map((header) => [header.key, header.value]));
+  const cacheRules = rules.flatMap((rule) =>
+    (rule.headers ?? [])
+      .filter((header) => header.key === "Cache-Control")
+      .map((header) => ({ source: rule.source, value: header.value })),
+  );
+  const expectedCacheRules = [
+    { source: "**", value: "no-cache, no-store" },
+    {
+      source: "**/assets/**",
+      value: "public,max-age=31536000,immutable",
+    },
+  ];
+  const shellRuleIndex = rules.findIndex((rule) => {
+    const headers = headerMap(rule);
+    return (
+      rule.source === "**" &&
+      headers.get("Cache-Control") === "no-cache, no-store" &&
+      headers.get("X-Content-Type-Options") === "nosniff" &&
+      headers.get("Referrer-Policy") === "strict-origin-when-cross-origin"
+    );
+  });
+  const assetRuleIndex = rules.findIndex((rule) => {
+    const headers = headerMap(rule);
+    return (
+      rule.source === "**/assets/**" &&
+      headers.get("Cache-Control") === "public,max-age=31536000,immutable"
+    );
+  });
+
+  if (
+    JSON.stringify(cacheRules) !== JSON.stringify(expectedCacheRules) ||
+    shellRuleIndex < 0 ||
+    assetRuleIndex <= shellRuleIndex
+  ) {
+    process.exit(1);
+  }
+'; then
+  fail "Firebase Hosting must disable caching for extensionless SPA routes before overriding hashed assets as immutable"
+fi
+
 require_literal .agents/skills/nitro/SKILL.md \
   'There is no Firebase Hosting deploy workflow under `.github/workflows/` today.' \
   "the Nitro skill must distinguish the Pages workflow from Firebase deployment"

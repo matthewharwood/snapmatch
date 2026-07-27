@@ -175,6 +175,8 @@ social provider is declared. The CLI does not disable remote provider drift, so 
 must read back that anonymous sign-in is enabled and audit any other provider separately.
 `firebase:deploy:firestore` is also intentionally separate and requires explicit owner approval
 after emulator evidence and index review. `BASE_PATH` must be unset or `/` for Firebase Hosting.
+Hosting sends `no-cache, no-store` for the shell and extensionless SPA routes, then overrides
+content-hashed `/assets/` files with a one-year immutable cache policy.
 
 `.github/workflows/deploy.yml` remains an optional GitHub Pages mirror and defaults to `apps/web`;
 it is not the canonical production host. Unless the repository variable `PAGES_ENABLED` is exactly
@@ -184,9 +186,10 @@ only after enabling Pages with GitHub Actions as its publishing source in the re
 For a production release, first pass the PR's full check and merge it. Fetch `origin/main`, record
 its full SHA, and deploy from a clean worktree detached at that exact commit with
 `bun run firebase:deploy:production`. Then load `https://snapmatch-b9c4d.web.app/` in a real browser and
-verify HTTP 200, the Snapmatch title, the read-only Firestore connectivity marker, and no page
-errors. When domain synchronization is enabled for the release, also verify that a generated
-`PLAYER.#####` alias replaces the placeholder and that Join the Fight reaches its Game queue.
+verify HTTP 200, `Cache-Control: no-cache, no-store` on the shell response, the Snapmatch title, the
+read-only Firestore connectivity marker, and no page errors. When domain synchronization is enabled
+for the release, also verify that a generated `PLAYER.#####` alias replaces the placeholder and that
+Join the Fight reaches its Game queue.
 Keep these as separate proofs: a merge, each Firebase CLI release, and a live-site smoke are not
 interchangeable. The optional Pages workflow—whether successful, failed, or skipped—is never
 evidence that Firebase Hosting was released. `bun run check` and `bun run check:fast` enforce this

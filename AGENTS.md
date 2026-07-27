@@ -144,6 +144,9 @@ default Hosting deploy.
 - Honor `prefers-reduced-motion` in every animation and Pixi ticker.
 - Generated apps are static SPAs. Do not add server functions, server loaders, or runtime server code.
 - Firebase Hosting serves `apps/web/dist/client` with `BASE_PATH=/`; Firestore access is browser-only.
+- Firebase Hosting header rules match the original request path before the SPA rewrite. Keep the
+  broad `no-cache, no-store` shell rule before the one-year immutable `/assets/` override so `/` and
+  extensionless deep links cannot serve an obsolete application shell.
 - `.github/workflows/deploy.yml` is the `optional-github-pages` mirror, not Firebase deployment
   automation. Diagnose deploy reports from the exact workflow, job, step, event, and SHA before
   naming the failed provider. A green or skipped Pages run never proves Firebase Hosting is live.
@@ -250,9 +253,10 @@ state fixture, selectors, network mode, and assertions are deliberate.
 Release production only from a clean worktree at the freshly fetched `origin/main` SHA. Require the
 PR's full check, record the full merged SHA, run the Hosting-only deploy, and then load
 `https://snapmatch-b9c4d.web.app/` in a real browser. Deployment is proven only when Firebase reports
-the Hosting release, the canonical URL returns HTTP 200 with the Snapmatch title, the read-only
-`connectionChecks/web` marker renders, and the page has no runtime errors. Report missing evidence
-as unverified. Never deploy Firestore Rules/indexes as part of this release proof.
+the Hosting release, the canonical URL returns HTTP 200 with `Cache-Control: no-cache, no-store` and
+the Snapmatch title, the read-only `connectionChecks/web` marker renders, and the page has no runtime
+errors. Report missing evidence as unverified. Never deploy Firestore Rules/indexes as part of this
+release proof.
 
 ## Commands
 
