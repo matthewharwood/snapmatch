@@ -1,5 +1,6 @@
 import {
   type Command,
+  type CommandReceipt,
   CURRENT_SCHEMA_VERSION,
   FirebaseAuthUidSchema,
   type Game,
@@ -143,6 +144,143 @@ export function shouldProcessCoordinatorCommand(
   );
 }
 
+export function isActiveCoordinatorGame(
+  game: Pick<
+    Game,
+    "coordinatorSessionId" | "endedAt" | "returnToLobbyAt" | "expiresAt" | "endReason"
+  > | null,
+  playerSessionId: string,
+): boolean {
+  return (
+    game !== null &&
+    game.coordinatorSessionId === playerSessionId &&
+    game.endedAt === null &&
+    game.returnToLobbyAt === null &&
+    game.expiresAt === null &&
+    game.endReason === null
+  );
+}
+
+export function shouldReleaseCommandFeedForCreatorLeave(
+  command: Pick<
+    Command,
+    | "actorSessionId"
+    | "kind"
+    | "gameId"
+    | "expectedGameRevision"
+    | "expectedGameStatus"
+    | "expectedGamePhase"
+    | "notAfter"
+  >,
+  game: Pick<Game, "id" | "revision" | "status" | "phase" | "leftPerformerSessionId"> | null,
+  nowEpochMilliseconds: number,
+): boolean {
+  return (
+    game !== null &&
+    command.kind === "leave-game" &&
+    command.gameId === game.id &&
+    command.actorSessionId === game.leftPerformerSessionId &&
+    command.expectedGameRevision === game.revision &&
+    command.expectedGameStatus === game.status &&
+    command.expectedGamePhase === game.phase &&
+    command.notAfter.epochMilliseconds > nowEpochMilliseconds &&
+    game.status === "pending"
+  );
+}
+
+type CoordinatorEffectCommand = Pick<
+  Command,
+  | "commandId"
+  | "actorSessionId"
+  | "kind"
+  | "gameId"
+  | "expectedGameRevision"
+  | "expectedGameStatus"
+  | "expectedGamePhase"
+  | "notAfter"
+>;
+
+export function selectCoordinatorCommandEffects<EffectCommand extends CoordinatorEffectCommand>(
+  commands: readonly EffectCommand[],
+  coordinatorSessionId: string,
+  game: Pick<Game, "id" | "revision" | "status" | "phase" | "leftPerformerSessionId"> | null,
+  nowEpochMilliseconds: number,
+  rejectedCreatorLeaveCommandIds?: ReadonlySet<string>,
+): Array<{ command: EffectCommand; releasesCommandFeed: boolean }> {
+  const selected: Array<{ command: EffectCommand; releasesCommandFeed: boolean }> = [];
+  for (const command of commands) {
+    if (!shouldProcessCoordinatorCommand(command, coordinatorSessionId)) continue;
+    const releasesCommandFeed =
+      !rejectedCreatorLeaveCommandIds?.has(command.commandId) &&
+      shouldReleaseCommandFeedForCreatorLeave(command, game, nowEpochMilliseconds);
+    selected.push({ command, releasesCommandFeed });
+    if (releasesCommandFeed) break;
+  }
+  return selected;
+}
+
+export function shouldResumeCommandFeedAfterCreatorLeave(
+  receipt: Pick<CommandReceipt, "outcome">,
+): boolean {
+  return receipt.outcome !== "accepted";
+}
+
+type CommandEffectGate<EffectCommand extends { commandId: string }, EffectResult> = {
+  run: (command: EffectCommand, beforeEffect?: () => Promise<unknown>) => Promise<EffectResult>;
+  drain: () => Promise<void>;
+  clear: () => void;
+};
+
+/**
+ * Serializes reducer effects and shares one in-flight promise per immutable
+ * command. The outbox sender reserves its command before publishing it, so the
+ * confirmed coordinator feed cannot concurrently reduce the same receipt.
+ */
+export function createCommandEffectGate<EffectCommand extends { commandId: string }, EffectResult>(
+  processEffect: (command: EffectCommand) => Promise<EffectResult>,
+): CommandEffectGate<EffectCommand, EffectResult> {
+  const completedEffects = new Map<string, EffectResult>();
+  const inFlightEffects = new Map<string, Promise<EffectResult>>();
+  let effectTail: Promise<void> = Promise.resolve();
+
+  return {
+    run(command, beforeEffect) {
+      if (completedEffects.has(command.commandId)) {
+        return Promise.resolve(completedEffects.get(command.commandId) as EffectResult);
+      }
+      const existing = inFlightEffects.get(command.commandId);
+      if (existing !== undefined) return existing;
+
+      const effect = effectTail.then(async () => {
+        await beforeEffect?.();
+        const result = await processEffect(command);
+        completedEffects.set(command.commandId, result);
+        return result;
+      });
+      inFlightEffects.set(command.commandId, effect);
+      effectTail = effect.then(
+        () => undefined,
+        () => undefined,
+      );
+      const clearInFlight = () => {
+        if (inFlightEffects.get(command.commandId) === effect) {
+          inFlightEffects.delete(command.commandId);
+        }
+      };
+      void effect.then(clearInFlight, clearInFlight);
+      return effect;
+    },
+    drain() {
+      return effectTail;
+    },
+    clear() {
+      completedEffects.clear();
+      inFlightEffects.clear();
+      effectTail = Promise.resolve();
+    },
+  };
+}
+
 export type RemoteSyncCoordinatorOptions = {
   onLifecycle: (lifecycle: SyncLifecycle) => void;
   onState: (state: DurableNamespaceState) => void;
@@ -176,9 +314,18 @@ export function createRemoteSyncCoordinator(
   let timer: ReturnType<typeof setTimeout> | null = null;
   let active = false;
   let commandFeedUnsubscribe: (() => void) | null = null;
-  let effectPromise = Promise.resolve();
-  const processedCommandIds = new Set<string>();
+  let commandFeedSubscriptionVersion = 0;
+  let commandFeedSuspendedForCreatorLeave = false;
+  let commandFeedSuspensionVersion = 0;
+  let latestObservedState: DurableNamespaceState | null = null;
+  let latestObservedStateVersion = 0;
+  const rejectedCreatorLeaveCommandIds = new Set<string>();
   const receiptSubscriptions = new Map<string, () => void>();
+  const commandEffects = createCommandEffectGate<Command, CommandReceipt>(async (command) => {
+    const firestore = getFirestoreClient();
+    if (!firestore) throw new Error("Firestore stopped during command processing");
+    return processCommandEffects(firestore, command);
+  });
 
   const publish = (rawLifecycle: unknown) => {
     options.onLifecycle(SyncLifecycleSchema.parse(rawLifecycle));
@@ -198,6 +345,19 @@ export function createRemoteSyncCoordinator(
       void pump();
     }, delayMilliseconds);
   };
+  const stopCommandFeed = () => {
+    commandFeedSubscriptionVersion += 1;
+    const unsubscribe = commandFeedUnsubscribe;
+    if (unsubscribe === null) return;
+    commandFeedUnsubscribe = null;
+    unsubscribe();
+  };
+  const suspendCommandFeedForCreatorLeave = () => {
+    commandFeedSuspendedForCreatorLeave = true;
+    commandFeedSuspensionVersion += 1;
+    stopCommandFeed();
+    return commandFeedSuspensionVersion;
+  };
 
   const stopReceipt = (commandId: string) => {
     const unsubscribe = receiptSubscriptions.get(commandId);
@@ -206,7 +366,100 @@ export function createRemoteSyncCoordinator(
     unsubscribe();
   };
 
-  const observeState = (state: DurableNamespaceState) => {
+  function reconcileCommandFeed(): void {
+    const activeNamespace = namespace;
+    const observedState =
+      activeNamespace !== null && latestObservedState?.namespaceKey === activeNamespace.namespaceKey
+        ? latestObservedState
+        : null;
+    const game =
+      activeNamespace !== null && observedState !== null
+        ? currentGameFromState(activeNamespace, observedState)
+        : null;
+    const ownsCommandFeed =
+      activeNamespace !== null &&
+      repository !== null &&
+      !commandFeedSuspendedForCreatorLeave &&
+      isActiveCoordinatorGame(game, activeNamespace.playerSessionId);
+    if (!ownsCommandFeed) stopCommandFeed();
+    if (ownsCommandFeed && commandFeedUnsubscribe === null && repository !== null) {
+      const feedGeneration = generation;
+      commandFeedSubscriptionVersion += 1;
+      const feedSubscriptionVersion = commandFeedSubscriptionVersion;
+      const unsubscribe = repository.subscribeCoordinatorCommands((commands) => {
+        if (
+          !active ||
+          generation !== feedGeneration ||
+          namespace?.namespaceKey !== activeNamespace.namespaceKey ||
+          commandFeedSubscriptionVersion !== feedSubscriptionVersion
+        ) {
+          return;
+        }
+        const currentState =
+          latestObservedState?.namespaceKey === activeNamespace.namespaceKey
+            ? latestObservedState
+            : null;
+        const currentGame =
+          currentState === null ? null : currentGameFromState(activeNamespace, currentState);
+        const effects = selectCoordinatorCommandEffects(
+          commands,
+          activeNamespace.playerSessionId,
+          currentGame,
+          Date.now(),
+          rejectedCreatorLeaveCommandIds,
+        );
+        for (const { command, releasesCommandFeed } of effects) {
+          const suspensionVersion = releasesCommandFeed
+            ? suspendCommandFeedForCreatorLeave()
+            : null;
+          void commandEffects.run(command).then(
+            (receipt) => {
+              if (suspensionVersion !== null && shouldResumeCommandFeedAfterCreatorLeave(receipt)) {
+                rejectedCreatorLeaveCommandIds.add(command.commandId);
+                void resumeCommandFeedAfterCreatorLeave(
+                  activeNamespace,
+                  feedGeneration,
+                  suspensionVersion,
+                ).catch(reportError);
+              }
+            },
+            (error) => {
+              if (suspensionVersion !== null) {
+                void resumeCommandFeedAfterCreatorLeave(
+                  activeNamespace,
+                  feedGeneration,
+                  suspensionVersion,
+                ).catch(reportError);
+              }
+              reportError(error);
+            },
+          );
+        }
+      });
+      if (
+        active &&
+        generation === feedGeneration &&
+        namespace?.namespaceKey === activeNamespace.namespaceKey &&
+        commandFeedSubscriptionVersion === feedSubscriptionVersion
+      ) {
+        commandFeedUnsubscribe = unsubscribe;
+      } else {
+        unsubscribe();
+      }
+    }
+  }
+
+  function observeState(state: DurableNamespaceState): void {
+    const activeNamespace = namespace;
+    if (
+      !active ||
+      activeNamespace === null ||
+      state.namespaceKey !== activeNamespace.namespaceKey
+    ) {
+      return;
+    }
+    latestObservedState = state;
+    latestObservedStateVersion += 1;
     options.onState(state);
     for (const entry of state.outbox) {
       if (entry.status === "acknowledged") {
@@ -224,41 +477,44 @@ export function createRemoteSyncCoordinator(
         });
       }
     }
-    const activeNamespace = namespace;
-    const game = activeNamespace ? currentGameFromState(activeNamespace, state) : null;
-    const ownsCommandFeed =
-      activeNamespace !== null &&
-      repository !== null &&
-      game?.coordinatorSessionId === activeNamespace.playerSessionId;
-    if (!ownsCommandFeed && commandFeedUnsubscribe !== null) {
-      commandFeedUnsubscribe();
-      commandFeedUnsubscribe = null;
-    }
-    if (ownsCommandFeed && commandFeedUnsubscribe === null && repository !== null) {
-      commandFeedUnsubscribe = repository.subscribeCoordinatorCommands((commands) => {
-        for (const command of commands) {
-          if (
-            processedCommandIds.has(command.commandId) ||
-            !shouldProcessCoordinatorCommand(command, activeNamespace.playerSessionId)
-          ) {
-            continue;
-          }
-          processedCommandIds.add(command.commandId);
-          effectPromise = effectPromise
-            .then(async () => {
-              const firestore = getFirestoreClient();
-              if (!firestore) throw new Error("Firestore stopped during command processing");
-              await processCommandEffects(firestore, command);
-            })
-            .catch((error) => {
-              processedCommandIds.delete(command.commandId);
-              reportError(error);
-            });
-        }
-      });
-    }
+    reconcileCommandFeed();
     schedule();
-  };
+  }
+
+  async function resumeCommandFeedAfterCreatorLeave(
+    activeNamespace: ReplicaNamespace,
+    activeGeneration: number,
+    suspensionVersion: number,
+  ): Promise<void> {
+    const stillOwnsSuspension = () =>
+      active &&
+      generation === activeGeneration &&
+      namespace?.namespaceKey === activeNamespace.namespaceKey &&
+      commandFeedSuspendedForCreatorLeave &&
+      commandFeedSuspensionVersion === suspensionVersion;
+    if (!stillOwnsSuspension()) return;
+
+    const observedVersionBeforeRead = latestObservedStateVersion;
+    let freshState: DurableNamespaceState;
+    try {
+      freshState = await readNamespaceState(activeNamespace.namespaceKey);
+    } catch (error) {
+      if (stillOwnsSuspension()) {
+        commandFeedSuspendedForCreatorLeave = false;
+        reconcileCommandFeed();
+        schedule();
+      }
+      throw error;
+    }
+    if (!stillOwnsSuspension()) return;
+    commandFeedSuspendedForCreatorLeave = false;
+    if (latestObservedStateVersion === observedVersionBeforeRead) {
+      observeState(freshState);
+    } else {
+      reconcileCommandFeed();
+      schedule();
+    }
+  }
 
   const ensureReceiptSubscription = (entry: OutboxEntry) => {
     if (receiptSubscriptions.has(entry.command.commandId)) return;
@@ -333,6 +589,8 @@ export function createRemoteSyncCoordinator(
     const claimed = await claimOutboxEntry(context, entry.command.commandId);
     if (claimed === null) return;
     publish({ state: "sending", commandId: claimed.command.commandId });
+    const sendGeneration = generation;
+    let creatorFeedSuspensionVersion: number | null = null;
     try {
       if (claimed.command.kind === "create-session") {
         await bootstrapPlayerSession(firestore, activeNamespace.authUid, claimed.command);
@@ -342,12 +600,35 @@ export function createRemoteSyncCoordinator(
         ensureReceiptSubscription(claimed);
       } else {
         ensureReceiptSubscription(claimed);
-        await createRemoteCommand(firestore, claimed.command);
         if (
-          claimed.command.kind !== "join-as-performer" &&
-          claimed.command.kind !== "join-as-audience"
+          claimed.command.kind === "join-as-performer" ||
+          claimed.command.kind === "join-as-audience"
         ) {
-          await processCommandEffects(firestore, claimed.command);
+          await createRemoteCommand(firestore, claimed.command);
+        } else {
+          if (
+            shouldReleaseCommandFeedForCreatorLeave(
+              claimed.command,
+              context.currentGame,
+              Date.now(),
+            )
+          ) {
+            creatorFeedSuspensionVersion = suspendCommandFeedForCreatorLeave();
+          }
+          const receipt = await commandEffects.run(claimed.command, () =>
+            createRemoteCommand(firestore, claimed.command),
+          );
+          if (
+            creatorFeedSuspensionVersion !== null &&
+            shouldResumeCommandFeedAfterCreatorLeave(receipt)
+          ) {
+            rejectedCreatorLeaveCommandIds.add(claimed.command.commandId);
+            await resumeCommandFeedAfterCreatorLeave(
+              activeNamespace,
+              sendGeneration,
+              creatorFeedSuspensionVersion,
+            ).catch(reportError);
+          }
         }
       }
       // A committed command write is delivery evidence only. The exact,
@@ -355,7 +636,17 @@ export function createRemoteSyncCoordinator(
       publish({ state: "reconciling" });
     } catch (error) {
       stopReceipt(claimed.command.commandId);
-      await handleSendFailure(activeNamespace, context, claimed, error);
+      try {
+        await handleSendFailure(activeNamespace, context, claimed, error);
+      } finally {
+        if (creatorFeedSuspensionVersion !== null) {
+          await resumeCommandFeedAfterCreatorLeave(
+            activeNamespace,
+            sendGeneration,
+            creatorFeedSuspensionVersion,
+          ).catch(reportError);
+        }
+      }
     }
   };
 
@@ -448,14 +739,18 @@ export function createRemoteSyncCoordinator(
     authUnsubscribe = null;
     const stoppingRepository = repository;
     repository = null;
-    commandFeedUnsubscribe?.();
-    commandFeedUnsubscribe = null;
+    stopCommandFeed();
     if (stoppingRepository) await stoppingRepository.stop();
     for (const unsubscribe of receiptSubscriptions.values()) unsubscribe();
     receiptSubscriptions.clear();
     if (pumpPromise) await pumpPromise;
-    await effectPromise;
-    processedCommandIds.clear();
+    await commandEffects.drain();
+    commandEffects.clear();
+    rejectedCreatorLeaveCommandIds.clear();
+    commandFeedSuspendedForCreatorLeave = false;
+    commandFeedSuspensionVersion += 1;
+    latestObservedState = null;
+    latestObservedStateVersion += 1;
     namespace = null;
   };
 

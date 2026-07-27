@@ -35,6 +35,7 @@ import {
   doc,
   type Firestore,
   getDoc,
+  getDocFromServer,
   getDocs,
   limit,
   query,
@@ -896,45 +897,66 @@ export async function processCommandEffects(
   if (localCommand.kind === "create-game") {
     throw new Error("Use bootstrapGame for create-game");
   }
-  const bounded = await loadBoundedContext(firestore, localCommand);
-  const processedAt = proposedNow();
-  return runTransaction(firestore, async (transaction) => {
-    const readSetOrReceipt = await readTransactionSet(
-      transaction,
-      firestore,
-      localCommand,
-      processedAt,
-      bounded,
-    );
-    if (!("command" in readSetOrReceipt)) return readSetOrReceipt;
-    const readSet = readSetOrReceipt;
-    if (!readSet.commandExists) {
-      transaction.set(readSet.commandReference, encodeRemoteCommandCreate(localCommand));
-    }
-    let result: ReturnType<typeof reduceAuthoritativeCommand>;
-    if (readSet.command.kind === "abandon-session" && readSet.actorPlayer.currentGameId !== null) {
-      result = {
-        state: "rejected" as const,
-        game: null,
-        report: null,
-        receipt: rejectedSessionReceipt(readSet.command, processedAt),
-      };
-    } else {
-      result = reduceAuthoritativeCommand(readSet.game, readSet.command, {
+  try {
+    const bounded = await loadBoundedContext(firestore, localCommand);
+    const processedAt = proposedNow();
+    return await runTransaction(firestore, async (transaction) => {
+      const readSetOrReceipt = await readTransactionSet(
+        transaction,
+        firestore,
+        localCommand,
         processedAt,
-        actorDisplayName: readSet.actorPlayer.displayName,
-        closedVotes: readSet.votes,
-        existingReceipt: null,
-      });
-    }
-    if (result.state === "accepted") {
-      if (readSet.command.targetType === "session") {
-        writeSessionEffects(transaction, firestore, readSet, processedAt);
-      } else {
-        writeGameAndMembershipEffects(transaction, firestore, readSet, result.game, processedAt);
+        bounded,
+      );
+      if (!("command" in readSetOrReceipt)) return readSetOrReceipt;
+      const readSet = readSetOrReceipt;
+      if (!readSet.commandExists) {
+        transaction.set(readSet.commandReference, encodeRemoteCommandCreate(localCommand));
       }
+      let result: ReturnType<typeof reduceAuthoritativeCommand>;
+      if (
+        readSet.command.kind === "abandon-session" &&
+        readSet.actorPlayer.currentGameId !== null
+      ) {
+        result = {
+          state: "rejected" as const,
+          game: null,
+          report: null,
+          receipt: rejectedSessionReceipt(readSet.command, processedAt),
+        };
+      } else {
+        result = reduceAuthoritativeCommand(readSet.game, readSet.command, {
+          processedAt,
+          actorDisplayName: readSet.actorPlayer.displayName,
+          closedVotes: readSet.votes,
+          existingReceipt: null,
+        });
+      }
+      if (result.state === "accepted") {
+        if (readSet.command.targetType === "session") {
+          writeSessionEffects(transaction, firestore, readSet, processedAt);
+        } else {
+          writeGameAndMembershipEffects(transaction, firestore, readSet, result.game, processedAt);
+        }
+      }
+      transaction.set(readSet.receiptReference, encodeReceipt(result.receipt));
+      return result.receipt;
+    });
+  } catch (error) {
+    // Another browser coordinator or an earlier in-flight attempt can commit
+    // the immutable receipt before this transaction reaches the server. Only
+    // an exact receipt converts that stale-write failure into success.
+    const raced = await getDocFromServer(
+      doc(firestore, ownReceiptDocumentPath(localCommand)),
+    ).catch(() => null);
+    if (raced === null || !raced.exists()) throw error;
+    let racedReceipt: CommandReceipt;
+    try {
+      racedReceipt = decodeFirestoreDocument(CommandReceiptSchema, raced.data());
+    } catch {
+      throw error;
     }
-    transaction.set(readSet.receiptReference, encodeReceipt(result.receipt));
-    return result.receipt;
-  });
+    if (!hasSameReceiptIdentity(localCommand, racedReceipt)) throw error;
+    return racedReceipt;
+  }
 }

@@ -22,6 +22,7 @@ const batchWrites: RecordedWrite[] = [];
 const bootstrapEvents: string[] = [];
 let batchCommitCount = 0;
 let batchCommitError: unknown = null;
+let transactionError: unknown = null;
 
 function referencePath(segments: readonly string[]): string {
   return segments.join("/");
@@ -51,10 +52,17 @@ mock.module("firebase/firestore", () => ({
     bootstrapEvents.push(`get:${reference.path}`);
     return fakeSnapshot(reference);
   },
+  getDocFromServer: async (reference: FakeReference) => {
+    bootstrapEvents.push(`get-server:${reference.path}`);
+    return fakeSnapshot(reference);
+  },
   runTransaction: async <Result>(
     _firestore: Firestore,
     update: (activeTransaction: Transaction) => Promise<Result>,
-  ) => update(transaction as unknown as Transaction),
+  ) => {
+    if (transactionError !== null) throw transactionError;
+    return update(transaction as unknown as Transaction);
+  },
   writeBatch: () => {
     const pendingWrites: RecordedWrite[] = [];
     return {
@@ -207,6 +215,7 @@ beforeEach(() => {
   bootstrapEvents.length = 0;
   batchCommitCount = 0;
   batchCommitError = null;
+  transactionError = null;
 });
 
 describe("Snapmatch command processor runtime effects", () => {
@@ -320,6 +329,47 @@ describe("Snapmatch command processor runtime effects", () => {
       outcome: "accepted",
       commandId: command.commandId,
     });
+  });
+
+  test("recovers a concurrent effect failure only from the exact immutable receipt", async () => {
+    const now = Date.now();
+    const command = sessionCommand("heartbeat", now, {
+      leaseExpiresAt: resolved(now + 90_000),
+    });
+    const receiptPath = `worlds/${WORLD_ID}/sessionBindings/${SESSION_ID}/receipts/${command.commandId}`;
+    const exactReceipt = AcceptedCommandReceiptSchema.parse({
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      commandId: command.commandId,
+      actorSessionId: command.actorSessionId,
+      targetType: command.targetType,
+      targetId: command.targetId,
+      commandKind: command.kind,
+      payloadHash: command.payloadHash,
+      acceptedRevision: null,
+      expiresAt: command.expiresAt,
+      purgeAt: command.purgeAt,
+      outcome: "accepted",
+      acceptedAt: resolved(now + 1),
+    });
+    const concurrentFailure = new Error("permission-denied");
+    seed(command, false);
+    documents.set(receiptPath, exactReceipt);
+    transactionError = concurrentFailure;
+
+    await expect(processCommandEffects({} as Firestore, command)).resolves.toEqual(exactReceipt);
+    expect(bootstrapEvents).toContain(`get-server:${receiptPath}`);
+
+    documents.delete(receiptPath);
+    await expect(processCommandEffects({} as Firestore, command)).rejects.toBe(concurrentFailure);
+
+    documents.set(
+      receiptPath,
+      AcceptedCommandReceiptSchema.parse({
+        ...exactReceipt,
+        payloadHash: "b".repeat(64),
+      }),
+    );
+    await expect(processCommandEffects({} as Firestore, command)).rejects.toBe(concurrentFailure);
   });
 
   test("rejects active-game abandon without mutating the Player", async () => {
