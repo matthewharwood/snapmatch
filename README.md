@@ -271,14 +271,18 @@ and recoverable error from the durable projection. Its 250 ms visible-page clock
 never writes a per-second value to Firestore or IDB.
 
 The MVP has one World (`main`), an automatically labeled browser-session PlayerSession without login
-UI, UUID Games, and eight total room seats: exactly two performers and up to six audience voters. A
-private session binding lasts at most 24 hours while a 30-second heartbeat renews a 90-second
-presence lease. A pending Game has an authoritative `pendingEndsAt` exactly 60 seconds after its
-accepted creation; it stops being listable or joinable at that boundary. Active PlayerSession,
-Game, Participant, and Vote documents receive non-null, pre-scheduled `purgeAt` cleanup eligibility,
-so an abandoned room is still TTL-eligible. Accepted terminal transitions reset `purgeAt` to exactly
-one hour after the logical end. Games remain ephemeral: report completion returns sessions to the
-lobby, logical expiry is immediate, and TTL deletion is eventual cleanup rather than game correctness.
+UI, UUID Games, and eight seats per room: exactly two performers and up to six audience voters. The
+official lobby presents exactly eight virtual Game queues, visibly reports `N/8` occupancy, and
+declines to create queue nine, producing a bounded 64-seat matchmaking surface. This browser-owned
+bound is not a trusted global counter against custom or racing clients. A private session binding
+lasts at most 24 hours while a 30-second heartbeat renews a 90-second presence lease. A pending Game
+has an authoritative `pendingEndsAt` exactly 60 seconds after its accepted creation; the UI displays
+elapsed queue time counting upward, then marks admission closed at that boundary. Active
+PlayerSession, Game, Participant, and Vote documents receive non-null, pre-scheduled `purgeAt`
+cleanup eligibility, so an abandoned room is still TTL-eligible. Accepted terminal transitions
+reset `purgeAt` to exactly one hour after the logical end. Games remain ephemeral: report completion
+returns sessions to the lobby, logical expiry is immediate, and TTL deletion is eventual cleanup
+rather than game correctness.
 
 Device settings/sample progress remain local-only and are never uploaded as profile/history. Native
 camera/microphone objects and device identifiers are never persisted.

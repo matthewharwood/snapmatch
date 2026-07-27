@@ -3,7 +3,6 @@ import {
   MAX_GAME_PARTICIPANTS,
   type OutboxEntry,
   type Participant,
-  type PendingGame,
   type Revision,
 } from "@snapmatch/schemas";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
@@ -23,6 +22,7 @@ import {
   participantsAtom,
   uiClockEpochMillisecondsAtom,
 } from "~/state/atoms";
+import { elapsedQueueSeconds } from "~/state/queue-time";
 import {
   discoverInvitedGame,
   submitGameCommandIntent,
@@ -30,14 +30,13 @@ import {
 } from "~/state/remote/remote-sync-host";
 import { defaultPlayerDisplayName } from "~/state/remote/snapmatch-session-runtime";
 
-const GAME_SLOT_COUNT = 8;
 const INVITE_RETRY_LIMIT = 60;
 const INVITE_RETRY_DELAY_MS = 1_000;
 
 const MatchParamsSchema = z.strictObject({ gameId: GameIdSchema });
 
 function participantSlots(participants: readonly Participant[]): RhombusSlotProps[] {
-  return Array.from({ length: GAME_SLOT_COUNT }, (_, index) => {
+  return Array.from({ length: MAX_GAME_PARTICIPANTS }, (_, index) => {
     const participant = participants[index];
     return participant === undefined
       ? {
@@ -45,12 +44,17 @@ function participantSlots(participants: readonly Participant[]): RhombusSlotProp
           kind: "placeholder",
           state: "empty",
           accessibleLabel: `Waiting for player ${index + 1}`,
+          content: { title: "OPEN", detail: `SEAT ${index + 1}` },
         }
       : {
           id: participant.playerSessionId,
           kind: "placeholder",
           state: "occupied",
           accessibleLabel: `${participant.displayNameSnapshot} joined as ${participant.role}`,
+          content: {
+            title: participant.displayNameSnapshot,
+            detail: participant.role === "performer" ? "PERFORMER" : "AUDIENCE",
+          },
         };
   });
 }
@@ -59,11 +63,6 @@ function inviteLabel(inviteUrl: string): string {
   const url = new URL(inviteUrl);
   const gameId = url.pathname.split("/").at(-1) ?? "";
   return `INVITE: ${url.host.toUpperCase()}/MATCH/${gameId.slice(0, 8).toUpperCase()}…`;
-}
-
-function pendingSeconds(game: PendingGame | null, now: number | null): number {
-  if (game === null || now === null) return 60;
-  return Math.min(60, Math.max(0, Math.ceil((game.pendingEndsAt.epochMilliseconds - now) / 1_000)));
 }
 
 function terminalCommandMessage(entry: OutboxEntry): string {
@@ -302,8 +301,15 @@ function MatchQueue() {
         avatar: { href: "/?view=profile", label: playerLabel },
       }}
       titleLines={["MATCH", "QUEUE"]}
-      description="Wait for the Players to join and the match starts"
-      status={{ secondsRemaining: pendingSeconds(pendingGame, now) }}
+      description="Players can join while the host gets the match ready"
+      status={{
+        secondsElapsed: elapsedQueueSeconds(game?.createdAt.epochMilliseconds ?? null, now),
+        state:
+          pendingGame === null ||
+          (now !== null && now >= pendingGame.pendingEndsAt.epochMilliseconds)
+            ? "closed"
+            : "waiting",
+      }}
       leaveAction={{
         kind: "button",
         label: isLeaving ? "Leaving..." : "Leave",

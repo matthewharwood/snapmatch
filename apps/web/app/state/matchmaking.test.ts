@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { rotateMatchmakingCandidates } from "./matchmaking";
+import { canCreateMatchmakingGame, rotateMatchmakingCandidates } from "./matchmaking";
 
 const PLAYER_SESSION_ID = "550e8400-e29b-41d4-a716-446655440000";
 
@@ -17,5 +17,16 @@ describe("matchmaking round robin", () => {
 
   test("returns an empty list when no pending Game can be joined", () => {
     expect(rotateMatchmakingCandidates([], PLAYER_SESSION_ID, 0)).toEqual([]);
+  });
+
+  test("rejects an unbounded ninth candidate", () => {
+    const candidates = Array.from({ length: 9 }, (_, index) => `game-${index + 1}`);
+    expect(() => rotateMatchmakingCandidates(candidates, PLAYER_SESSION_ID, 0)).toThrow();
+  });
+
+  test("allows at most eight official matchmaking games", () => {
+    expect(canCreateMatchmakingGame(7)).toBe(true);
+    expect(canCreateMatchmakingGame(8)).toBe(false);
+    expect(canCreateMatchmakingGame(9)).toBe(false);
   });
 });

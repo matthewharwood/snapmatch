@@ -7,14 +7,18 @@ const meta = {
   component: QueueStatus,
   tags: ["autodocs"],
   parameters: { layout: "centered" },
-  args: { secondsRemaining: 60 },
+  args: { secondsElapsed: 0, state: "waiting" },
 } satisfies Meta<typeof QueueStatus>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Pending: Story = {};
+export const FreshQueue: Story = {};
 
-export const Expired: Story = {
-  args: { secondsRemaining: 0 },
+export const Waiting: Story = {
+  args: { secondsElapsed: 42 },
+};
+
+export const Closed: Story = {
+  args: { secondsElapsed: 78, state: "closed" },
 };

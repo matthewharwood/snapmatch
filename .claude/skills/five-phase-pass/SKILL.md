@@ -108,12 +108,13 @@ bun run check
 ```
 
 For the current Snapmatch room contract, the cross-surface audit must also keep these invariants
-aligned: eight total seats (two performers plus at most six audience), automatic cached
-`PLAYER.#####` browser-session identity, an authoritative 60-second `pendingEndsAt`, non-null
-pre-scheduled active-document `purgeAt` with an exact terminal-time reset, and invite hydration through
-Firestore → Zod → IDB → Jotai. Components and routes may invoke the application command or
-hydration facade, but must not import Firestore. Auth, Hosting, Firestore configuration, and the
-domain-sync build override remain independently deployed and evidenced.
+aligned: eight visible matchmaking queues, eight seats per room (two performers plus at most six
+audience), a bounded 64-seat official-client surface that is not described as a trusted global
+counter, automatic cached `PLAYER.#####` browser-session identity, an authoritative 60-second
+`pendingEndsAt`, non-null pre-scheduled active-document `purgeAt` with an exact terminal-time reset,
+and invite hydration through Firestore → Zod → IDB → Jotai. Components and routes may invoke the
+application command or hydration facade, but must not import Firestore. Auth, Hosting, Firestore
+configuration, and the domain-sync build override remain independently deployed and evidenced.
 
 When the task includes landing or deployment, do not collapse evidence across systems. Require the
 PR gate, record the freshly fetched `origin/main` SHA, run the Hosting-only

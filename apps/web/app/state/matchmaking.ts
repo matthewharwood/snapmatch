@@ -1,11 +1,17 @@
-import { PlayerSessionIdSchema } from "@snapmatch/schemas";
+import { MAX_MATCHMAKING_GAMES, PlayerSessionIdSchema } from "@snapmatch/schemas";
 import * as z from "zod";
 
 const MatchmakingRotationSchema = z.strictObject({
   playerSessionId: PlayerSessionIdSchema,
-  candidateCount: z.int().min(0).max(8),
+  candidateCount: z.int().min(0).max(MAX_MATCHMAKING_GAMES),
   round: z.int().min(0),
 });
+
+const MatchmakingGameCountSchema = z.int().min(0);
+
+export function canCreateMatchmakingGame(rawGameCount: unknown): boolean {
+  return MatchmakingGameCountSchema.parse(rawGameCount) < MAX_MATCHMAKING_GAMES;
+}
 
 function sessionHash(playerSessionId: string): number {
   let hash = 2_166_136_261;

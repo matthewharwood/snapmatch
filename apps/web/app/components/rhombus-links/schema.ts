@@ -4,6 +4,12 @@ import * as z from "zod";
 const RhombusSlotBaseShape = {
   id: z.string().min(1),
   accessibleLabel: z.string().min(1),
+  content: z
+    .strictObject({
+      title: z.string().min(1).max(64),
+      detail: z.string().min(1).max(32).optional(),
+    })
+    .optional(),
 } as const;
 
 export const RhombusLinkPropsSchema = z.strictObject({
