@@ -1,6 +1,19 @@
 import type { ActiveSessionPointer, Game, PlayerSession } from "@snapmatch/schemas";
 
 /**
+ * Home compensates membership only while it is idle. A successful create/join
+ * confirms Game membership before its intentional route navigation commits,
+ * so treating that short overlap as History Back would immediately leave the
+ * room that was just entered.
+ */
+export function shouldReconcileLobbyMembership(
+  needsLobbyReconciliation: boolean,
+  intentionalNavigationPending: boolean,
+): boolean {
+  return needsLobbyReconciliation && !intentionalNavigationPending;
+}
+
+/**
  * Pure route-to-membership decision. Firestore-confirmed PlayerSession state is
  * authoritative; pointer and Game snapshots must agree before a route acts.
  */
