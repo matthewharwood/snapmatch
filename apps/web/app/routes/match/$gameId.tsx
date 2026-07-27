@@ -123,6 +123,11 @@ function MatchQueue() {
     playerSessionId === null || currentPlayer?.id !== playerSessionId
       ? "Preparing your player session..."
       : undefined;
+  const visibleFeedback =
+    hasConfirmedGameMembership &&
+    (feedback === "Joining the match queue..." || feedback === "Joining the match audience...")
+      ? undefined
+      : feedback;
 
   // oxlint-disable-next-line react-doctor/no-set-state-after-await-in-effect -- Every post-await write is gated by `cancelled`; retry callbacks start a fresh guarded invocation.
   useEffect(() => {
@@ -357,7 +362,7 @@ function MatchQueue() {
         label: "Players in this match",
         slots: participantSlots(gameParticipants),
       }}
-      feedback={feedback ?? membershipFeedback ?? sessionFeedback}
+      feedback={visibleFeedback ?? membershipFeedback ?? sessionFeedback}
     />
   );
 }

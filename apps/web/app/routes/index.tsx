@@ -25,6 +25,7 @@ import {
 } from "~/state/atoms";
 import { canCreateMatchmakingGame, rotateMatchmakingCandidates } from "~/state/matchmaking";
 import { elapsedQueueSeconds } from "~/state/queue-time";
+import { shouldReconcileLobbyMembership } from "~/state/remote/membership-reconciliation";
 import {
   discoverInvitedGame,
   ensureLobbyPlayerSession,
@@ -110,18 +111,22 @@ function Home() {
     pointer !== null &&
     (pointer.gameId !== null ||
       (player?.id === pointer.playerSessionId && player.state === "game"));
+  const shouldReconcileMembership = shouldReconcileLobbyMembership(
+    needsLobbyReconciliation,
+    isPending,
+  );
   const interactionDisabled = isPending || needsLobbyReconciliation;
   const playerLabel =
     player?.displayName ??
     (pointer === null ? "PLAYER.-----" : defaultPlayerDisplayName(pointer.playerSessionId));
   let primaryActionLabel = "JOIN THE FIGHT";
   if (isPending) primaryActionLabel = "MATCHING...";
-  if (needsLobbyReconciliation) primaryActionLabel = "LEAVING...";
+  else if (needsLobbyReconciliation) primaryActionLabel = "LEAVING...";
 
   // A join acknowledged after History Back is compensated by the same exact
   // leave flow as the explicit Leave action.
   useEffect(() => {
-    if (!needsLobbyReconciliation) return;
+    if (!shouldReconcileMembership) return;
     let cancelled = false;
     let retryTimer: number | undefined;
     const reconcileMembership = async () => {
@@ -138,7 +143,7 @@ function Home() {
       cancelled = true;
       if (retryTimer !== undefined) window.clearTimeout(retryTimer);
     };
-  }, [needsLobbyReconciliation]);
+  }, [shouldReconcileMembership]);
 
   const createAndOpenGame = async () => {
     if (!canCreateMatchmakingGame(appStore.get(openPendingGamesAtom).length)) {
@@ -291,7 +296,7 @@ function Home() {
             onClick: createGame,
             disabled: interactionDisabled,
           },
-          feedback: needsLobbyReconciliation ? "Leaving your previous match..." : feedback,
+          feedback: shouldReconcileMembership ? "Leaving your previous match..." : feedback,
         }}
         games={{
           id: "games",

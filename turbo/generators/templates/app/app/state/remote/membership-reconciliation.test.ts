@@ -8,7 +8,10 @@ import {
   ResolvedTimestampSchema,
 } from "@snapmatch/schemas";
 
-import { decideMembershipForDesiredGame } from "./membership-reconciliation";
+import {
+  decideMembershipForDesiredGame,
+  shouldReconcileLobbyMembership,
+} from "./membership-reconciliation";
 
 const AUTH_UID = "anonymous-auth-uid-000001";
 const SESSION_ID = "11111111-1111-4111-8111-111111111111";
@@ -88,6 +91,12 @@ function game() {
 }
 
 describe("route-to-membership reconciliation", () => {
+  test("does not mistake an intentional forward navigation for History Back", () => {
+    expect(shouldReconcileLobbyMembership(true, true)).toBe(false);
+    expect(shouldReconcileLobbyMembership(true, false)).toBe(true);
+    expect(shouldReconcileLobbyMembership(false, false)).toBe(false);
+  });
+
   test("keeps a confirmed lobby ready for Home or a requested room", () => {
     expect(decideMembershipForDesiredGame(pointer(null), player("lobby"), null, null).state).toBe(
       "ready-lobby",
