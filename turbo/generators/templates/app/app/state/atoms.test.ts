@@ -256,6 +256,26 @@ test("domain atoms derive gameplay state only from the durable replica", () => {
   expect(store.get(openPendingGamesAtom)).toBe(openGames);
   store.set(uiClockEpochMillisecondsAtom, PENDING_GAME.pendingEndsAt.epochMilliseconds);
   expect(store.get(openPendingGamesAtom)).toEqual([]);
+  store.set(uiClockEpochMillisecondsAtom, 1_000);
+  store.set(reconcileDurableProjectionAtom, {
+    ...PROJECTED_NAMESPACE_STATE,
+    replicaRecords: PROJECTED_NAMESPACE_STATE.replicaRecords.map((record) =>
+      record.entityType === "game"
+        ? {
+            ...record,
+            value: {
+              ...record.value,
+              endedAt: resolvedAt(5_000),
+              returnToLobbyAt: resolvedAt(5_000),
+              expiresAt: resolvedAt(5_000),
+              purgeAt: resolvedAt(3_605_000),
+              endReason: "creator-left" as const,
+            },
+          }
+        : record,
+    ),
+  });
+  expect(store.get(openPendingGamesAtom)).toEqual([]);
   expect(store.get(gameStatusAtom)).toBe("pending");
   expect(store.get(gamePhaseAtom)).toBeNull();
   expect(store.get(participantRoleAtom)).toBe("performer-left");

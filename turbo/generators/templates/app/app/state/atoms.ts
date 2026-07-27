@@ -155,6 +155,8 @@ function deriveOpenPendingGames(
     .flatMap((record) =>
       record.entityType === "game" &&
       record.value.status === "pending" &&
+      record.value.endedAt === null &&
+      record.value.expiresAt === null &&
       (now === null || record.value.pendingEndsAt.epochMilliseconds > now)
         ? [record.value]
         : [],

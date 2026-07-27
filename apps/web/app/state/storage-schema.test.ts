@@ -19,6 +19,7 @@ import { ApplyAuthoritativeStateInputSchema, PersistOptimisticCommandInputSchema
 import {
   classifyOutboxSendability,
   collectOwnedReplicaNamespaces,
+  conflictsWithPendingGameEstablishment,
   isOwnedByRetirementIntent,
   isSameNamespace,
   observedDurableRowMatches,
@@ -37,6 +38,7 @@ import {
 const SESSION_ID = "11111111-1111-4111-8111-111111111111";
 const OTHER_SESSION_ID = "22222222-2222-4222-8222-222222222222";
 const GAME_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const OTHER_GAME_ID = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 const COMMAND_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const OTHER_COMMAND_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const AUTH_UID = "anonymous-auth-uid-000001";
@@ -135,6 +137,21 @@ function joinCommand(commandId = COMMAND_ID): Command {
     purgeAt: at(3_661_000),
     kind: "join-as-performer",
     payload: {},
+  });
+}
+
+function joinCommandForGame(
+  gameId: string,
+  commandId: string,
+  kind: "join-as-performer" | "join-as-audience" = "join-as-performer",
+  audienceOfferCommandId = COMMAND_ID,
+): Command {
+  return CommandSchema.parse({
+    ...joinCommand(commandId),
+    targetId: gameId,
+    gameId,
+    kind,
+    payload: kind === "join-as-audience" ? { audienceOfferCommandId } : {},
   });
 }
 
@@ -344,6 +361,32 @@ describe("sendable outbox policy", () => {
         (entry) => entry.command.commandId,
       ),
     ).toEqual([earlier.command.commandId, later.command.commandId]);
+  });
+});
+
+describe("prospective Game establishment isolation", () => {
+  test("blocks a second pending room while keeping exact retries idempotent", () => {
+    const first = outboxEntry(joinCommand());
+    const second = outboxEntry(joinCommandForGame(OTHER_GAME_ID, OTHER_COMMAND_ID));
+    expect(conflictsWithPendingGameEstablishment(second, [first])).toBe(true);
+    expect(conflictsWithPendingGameEstablishment(first, [first])).toBe(false);
+  });
+
+  test("allows the referenced audience follow-up and ignores terminal offers", () => {
+    const performerOffer = outboxEntry(joinCommand());
+    const audience = outboxEntry(
+      joinCommandForGame(GAME_ID, OTHER_COMMAND_ID, "join-as-audience", COMMAND_ID),
+    );
+    expect(conflictsWithPendingGameEstablishment(audience, [performerOffer])).toBe(false);
+
+    const acknowledgedOffer = outboxEntry(joinCommand(), {
+      status: "acknowledged",
+      receipt: acceptedReceipt(joinCommand()),
+    });
+    const nextRoom = outboxEntry(
+      joinCommandForGame(OTHER_GAME_ID, "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"),
+    );
+    expect(conflictsWithPendingGameEstablishment(nextRoom, [acknowledgedOffer])).toBe(false);
   });
 });
 

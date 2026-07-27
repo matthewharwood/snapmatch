@@ -5,7 +5,7 @@ import {
   type Participant,
   type Revision,
 } from "@snapmatch/schemas";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useBlocker, useNavigate } from "@tanstack/react-router";
 import { useAtomValue } from "jotai";
 import { useEffect, useRef, useState, useTransition } from "react";
 import * as z from "zod";
@@ -25,6 +25,8 @@ import {
 import { elapsedQueueSeconds } from "~/state/queue-time";
 import {
   discoverInvitedGame,
+  ensureLobbyPlayerSession,
+  queueCurrentGameLeave,
   submitGameCommandIntent,
   waitForGameCommandSettlement,
 } from "~/state/remote/remote-sync-host";
@@ -101,6 +103,7 @@ function MatchQueue() {
   const playerSessionId = pointer?.playerSessionId ?? null;
   const discoveredGame = pendingGames.find((game) => game.id === gameId) ?? null;
   const game = activeGame?.id === gameId ? activeGame : discoveredGame;
+  const gameParticipants = activeGame?.id === gameId ? participants : [];
   const pendingGame = game?.status === "pending" ? game : null;
   const inviteUrl = new URL(`match/${gameId}`, env.VITE_SITE_URL).toString();
   const playerLabel =
@@ -114,7 +117,7 @@ function MatchQueue() {
     currentPlayer.currentGameId === gameId;
   const membershipFeedback =
     pointerGameId !== null && pointerGameId !== gameId
-      ? "Leave your current match before joining this invite."
+      ? "Leaving your current match before joining this one..."
       : undefined;
   const sessionFeedback =
     playerSessionId === null || currentPlayer?.id !== playerSessionId
@@ -125,8 +128,7 @@ function MatchQueue() {
   useEffect(() => {
     // A rejected audience race increments this token to restart exact discovery.
     void joinRetryToken;
-    if (playerSessionId === null || pointerGameId === gameId || !hasConfirmedLobbySession) return;
-    if (pointerGameId !== null) return;
+    if (playerSessionId === null || pointerGameId === gameId) return;
     let cancelled = false;
     const commandAbortController = new AbortController();
     let retryTimer: number | undefined;
@@ -140,6 +142,8 @@ function MatchQueue() {
           setFeedback("This match invite is unavailable or has expired.");
           return;
         }
+        await ensureLobbyPlayerSession();
+        if (cancelled) return;
         const inviteGame = await discoverInvitedGame(gameId);
         if (cancelled) return;
         if (inviteGame === null) {
@@ -199,6 +203,9 @@ function MatchQueue() {
         if (!cancelled && (!(error instanceof Error) || error.name !== "AbortError")) {
           setJoinIsSettling(false);
           setFeedback(error instanceof Error ? error.message : "Unable to join this match.");
+          if (retries < INVITE_RETRY_LIMIT) {
+            retryTimer = window.setTimeout(discoverAndJoin, INVITE_RETRY_DELAY_MS);
+          }
         }
       }
     };
@@ -209,7 +216,32 @@ function MatchQueue() {
       commandAbortController.abort();
       if (retryTimer !== undefined) window.clearTimeout(retryTimer);
     };
-  }, [gameId, hasConfirmedLobbySession, joinRetryToken, playerSessionId, pointerGameId]);
+  }, [gameId, joinRetryToken, playerSessionId, pointerGameId]);
+
+  useBlocker({
+    disabled: !hasConfirmedGameMembership,
+    enableBeforeUnload: false,
+    shouldBlockFn: async ({ current, next }) => {
+      if (current.pathname === next.pathname) return false;
+      try {
+        await queueCurrentGameLeave(gameId);
+      } catch (error) {
+        setFeedback(error instanceof Error ? error.message : "Unable to queue the match leave.");
+        return true;
+      }
+      return false;
+    },
+  });
+
+  useEffect(() => {
+    const leaveBeforeDocumentExit = () => {
+      void queueCurrentGameLeave(gameId).catch((error) => {
+        console.error("match-route: pagehide leave could not be queued", error);
+      });
+    };
+    window.addEventListener("pagehide", leaveBeforeDocumentExit);
+    return () => window.removeEventListener("pagehide", leaveBeforeDocumentExit);
+  }, [gameId]);
 
   useEffect(
     () => () => {
@@ -275,17 +307,7 @@ function MatchQueue() {
   const leave = () => {
     startLeaving(async () => {
       try {
-        if (pointerGameId === gameId) {
-          if (!hasConfirmedGameMembership || game === null) {
-            setFeedback("Your match membership is still syncing. Try again in a moment.");
-            return;
-          }
-          await submitGameCommandIntent({
-            kind: "leave-game",
-            gameId,
-            expectedGameRevision: game.revision,
-          });
-        }
+        await ensureLobbyPlayerSession();
         await navigate({ to: "/" });
       } catch (error) {
         setFeedback(error instanceof Error ? error.message : "Unable to leave this match.");
@@ -333,7 +355,7 @@ function MatchQueue() {
       players={{
         id: "players",
         label: "Players in this match",
-        slots: participantSlots(participants),
+        slots: participantSlots(gameParticipants),
       }}
       feedback={feedback ?? membershipFeedback ?? sessionFeedback}
     />

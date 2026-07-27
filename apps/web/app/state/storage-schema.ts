@@ -487,6 +487,62 @@ export function namespaceOf(value: {
   });
 }
 
+const GAME_ESTABLISHMENT_COMMAND_KINDS = new Set<OutboxEntry["command"]["kind"]>([
+  "create-game",
+  "join-as-performer",
+  "join-as-audience",
+]);
+
+function isPendingGameEstablishment(entry: OutboxEntry): boolean {
+  return (
+    (entry.status === "queued" || entry.status === "sending") &&
+    GAME_ESTABLISHMENT_COMMAND_KINDS.has(entry.command.kind)
+  );
+}
+
+function ownsSamePlayerSession(left: OutboxEntry, right: OutboxEntry): boolean {
+  return (
+    left.authUid === right.authUid &&
+    left.worldId === right.worldId &&
+    left.playerSessionId === right.playerSessionId
+  );
+}
+
+function isAudienceOfferPair(candidate: OutboxEntry, existing: OutboxEntry): boolean {
+  return (
+    candidate.command.kind === "join-as-audience" &&
+    existing.command.kind === "join-as-performer" &&
+    candidate.gameId === existing.gameId &&
+    candidate.command.payload.audienceOfferCommandId === existing.command.commandId
+  );
+}
+
+/**
+ * A PlayerSession may establish only one prospective Game at a time. The one
+ * exception is the same-Game performer offer referenced by its audience
+ * consent follow-up.
+ */
+export function conflictsWithPendingGameEstablishment(
+  rawCandidate: OutboxEntry,
+  rawExistingEntries: readonly unknown[],
+): boolean {
+  const candidate = OutboxEntrySchema.parse(rawCandidate);
+  if (!isPendingGameEstablishment(candidate)) return false;
+  for (const rawExisting of rawExistingEntries) {
+    const existing = OutboxEntrySchema.parse(rawExisting);
+    if (
+      existing.command.commandId === candidate.command.commandId ||
+      !isPendingGameEstablishment(existing) ||
+      !ownsSamePlayerSession(candidate, existing) ||
+      isAudienceOfferPair(candidate, existing)
+    ) {
+      continue;
+    }
+    return true;
+  }
+  return false;
+}
+
 export function classifyOutboxSendability(
   rawEntry: OutboxEntry,
   rawContext: SendableOutboxContext,

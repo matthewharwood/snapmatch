@@ -174,6 +174,13 @@ asserts accepted membership. The queue waits for the exact durable receipt; a re
 race refreshes the addressed Game and presents an explicit spectator choice instead of remaining
 stuck in a speculative Joining state.
 
+Room rhombuses use client-side route navigation so the browser-session coordinator survives the
+transition. If Back reaches the World while a join is still settling, the World disables new
+matchmaking and compensates any late confirmed membership with one durable `leave-game`; it does not
+subtract the local player cosmetically. The room's confirmed `N/8` count updates only after the
+Firestore leave transaction, while each occupied rhombus shows elapsed queue time counting upward
+from the Game's confirmed `createdAt`.
+
 ## Frame 3 — pending Game lobby
 
 Authoritative state: Game/pending before its absolute 60-second `pendingEndsAt`, with a mutable
